@@ -61,7 +61,7 @@ klesne zřetelně pod limit a vydrží tam 15 s.
 | Co se hlídá | Výchozí limit | Zdroj |
 |---|---|---|
 | teplota grafiky (jádro) | varování 83 °C, kritická = teplota, při které karta sama zpomaluje (RTX 5070: 87 °C) | NVML |
-| hotspot a paměti grafiky | varování 95 °C, kritická 105 °C – jen pokud je karta a HWiNFO hlásí | HWiNFO |
+| hotspot a další čidla grafiky | varování 95 °C, kritická 105 °C | neveřejné rozhraní ovladače NVIDIA (funguje i na pozadí, bez HWiNFO), případně HWiNFO |
 | příkon grafiky | limit příkonu karty + 10 % (RTX 5070: 275 W) | NVML |
 | grafika snižuje výkon (teplota, napájení) | hned, jak to karta ohlásí | NVML |
 | větrák grafiky stojí | 0 % při 70 °C a víc | NVML |
@@ -72,8 +72,11 @@ klesne zřetelně pod limit a vydrží tam 15 s.
 | teploty disků / desky | 65 / 75 °C, deska 90 / 105 °C | HWiNFO |
 | horko bez zátěže (podezření na chlazení) | procesor 75 °C pod 20 % zátěže, grafika 70 °C pod 15 %, déle než minutu | NVML, HWiNFO |
 
-Knihovna NVIDIA (NVML) dává jen teplotu jádra; hotspot a teplotu pamětí umí přečíst HWiNFO, a jen u karet, které
-je hlásí (u RTX 5070 to zatím není ověřené).
+Veřejná knihovna NVIDIA (NVML) dává jen teplotu jádra. Hotspot a další čidla čte overlay neveřejným voláním
+ovladače, které používají i monitorovací programy – bez práv správce a bez HWiNFO. Na RTX 5070 tak vidí dvě čidla:
+jedno se při zátěži chová jako hotspot (v panelu „hotspot“), druhé je pomalejší a neví se, kde na kartě leží
+(„čidlo 2“, v bublině u hotspotu). Volání není zdokumentované: po aktualizaci ovladače může přestat fungovat,
+overlay pak tato čidla jen přestane ukazovat.
 
 Limit `0` v `[alerts]` danou kontrolu vypne, `enabled = false` vypne hlídání celé. Bez běžícího HWiNFO se hlídá jen
 grafika NVIDIA, RAM a VRAM – karta to v panelu říká („Nehlídám: teplota procesoru“). Na pozadí se z grafik čte jen

@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-from ultimate_overlay.sensors import gpu, hwinfo
+from ultimate_overlay.sensors import gpu, hwinfo, nvapi
 from ultimate_overlay.sensors.system import rate
 
 RTX, IGPU = 0x153E8, 0x16995
@@ -50,6 +50,14 @@ def test_merge_without_nvml_and_with_an_unlisted_nvidia_card():
     assert rows[0]["percent"] == 77.0 and rows[0]["mem_used_mb"] == 8192 and rows[0]["temp_c"] is None
     rows = gpu.merge({}, {}, {}, [{"name": "NVIDIA X", "percent": 1.0}])
     assert rows == [{"vendor": "NVIDIA", "name": "NVIDIA X", "percent": 1.0}]
+
+
+def test_nvapi_slots_hot_spot_and_other_sensors():
+    rtx5070 = [255.0, 51.5, 46.0] + [255.0] * 14  # as read on this PC under load: slot 0 unused
+    assert nvapi.interpret(rtx5070) == (51.5, [{"name": "čidlo 2", "temp_c": 46.0}])
+    rtx40 = [60.0, 72.3] + [255.0] * 7 + [68.0]  # slot 0 = core (comes from NVML), 9 = memory junction
+    assert nvapi.interpret(rtx40) == (72.3, [{"name": "paměti", "temp_c": 68.0}])
+    assert nvapi.interpret([255.0, 255.0, 0.0]) == (None, []) and nvapi.interpret([]) == (None, [])
 
 
 # --- HWiNFO ----------------------------------------------------------------------------------------

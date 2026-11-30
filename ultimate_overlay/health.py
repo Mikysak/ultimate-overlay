@@ -105,6 +105,13 @@ def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
                 stopped = g["fan_percent"] == 0 and t >= a.fan_stop_temp
                 checks.append(Check(key + ".fan", f"{name}: větrák", level=WARN if stopped else OK,
                                     text=f"{name}: větrák stojí při {t:.0f} °C", sustain_s=20))
+        hot = [("hotspot", "hotspot", g.get("hotspot_c"))] if g.get("hotspot_c") is not None else []
+        hot += [(x["name"], x["name"], x["temp_c"]) for x in g.get("extra_temps") or []]
+        for slot, label, value in hot:
+            if a.gpu_hot_temp_warn or a.gpu_hot_temp_crit:
+                checks.append(Check(f"{key}.{slot}", f"{name}: {label}", round(value), "°C",
+                                    a.gpu_hot_temp_warn or None, a.gpu_hot_temp_crit or None, 3,
+                                    group="hotspot grafiky"))
         if g.get("power_w") is not None:
             limit = a.gpu_power_w or (round(g["power_limit_w"] * 1.1) if g.get("power_limit_w") else 0)
             if limit:

@@ -267,7 +267,7 @@ function renderSensors(s) {
     box.textContent = ""; box.dataset.names = gpus.map(function (g) { return g.name; }).join("|");
     gpus.forEach(function () {
       var d = document.createElement("div"); d.className = "gpu";
-      d.innerHTML = '<div class="big"><div class="name"></div><div class="chips"><span class="chip t"></span><span class="chip w"></span><span class="chip f"></span></div></div>' +
+      d.innerHTML = '<div class="big"><div class="name"></div><div class="chips"><span class="chip t"></span><span class="chip h"></span><span class="chip w"></span><span class="chip f"></span></div></div>' +
         '<div class="row"><span class="label">Zátěž</span><div class="bar"><i class="u"></i></div><span class="value uv"></span></div>' +
         '<div class="row"><span class="label">VRAM</span><div class="bar"><i class="m"></i></div><span class="value mv"></span></div>';
       box.appendChild(d);
@@ -278,6 +278,8 @@ function renderSensors(s) {
     var d = box.children[i], q = function (c) { return d.querySelector("." + c); };
     q("name").textContent = g.name;
     var t = q("t"); t.hidden = g.temp_c == null; if (g.temp_c != null) { t.textContent = g.temp_c + " °C"; t.className = tempClass(g.temp_c) + " t"; }
+    var hs = q("h"), ex = (g.extra_temps || []).map(function (x) { return x.name + " " + Math.round(x.temp_c) + " °C"; }).join(", ");
+    hs.hidden = g.hotspot_c == null; if (g.hotspot_c != null) { hs.textContent = "hotspot " + Math.round(g.hotspot_c) + " °C"; hs.className = (g.hotspot_c >= 105 ? "chip hot" : g.hotspot_c >= 95 ? "chip warn" : "chip") + " h"; hs.title = ex ? "Další čidla karty: " + ex : ""; }
     var w = q("w"); w.hidden = g.power_w == null; if (g.power_w != null) w.textContent = g.power_w + " W";
     var f = q("f"); f.hidden = g.fan_percent == null; if (g.fan_percent != null) f.textContent = "větrák " + g.fan_percent + " %";
     var pct = g.percent == null ? 0 : g.percent; barColor(q("u"), pct); q("uv").textContent = g.percent == null ? "–" : Math.round(pct) + " %";

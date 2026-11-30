@@ -33,6 +33,8 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   v každém volajícím vlákně). Záložní cesta = multimediální klávesa.
 - `sensors/gpu.py` – čítače výkonu Windows (`GPU Engine`, `GPU Adapter Memory`; fungují pro všechny výrobce) spojené
   podle LUID se jmény z registru `HKLM\SOFTWARE\Microsoft\DirectX`; NVIDIA navíc NVML (teplota, příkon, větrák).
+- `sensors/nvapi.py` – hotspot a další čidla NVIDIA neveřejným voláním NVAPI (`0x65FE3AAD`; jen pro jednu kartu).
+  Význam slotů na RTX 5070 je odvozený z chování při krátké zátěži, ne z dokumentace – netvrď o něm víc.
 - `sensors/hwinfo.py` – teplota CPU ze sdílené paměti HWiNFO (`OpenFileMapping`, ne `mmap` – ten v `Global\` nemá právo).
   HWiNFO chce práva správce (UAC je zapnuté): overlay ho spouští jen přes naplánovanou úlohu z
   `scripts\setup_hwinfo.ps1` (`ensure_running`), nikdy přímo – přímý start by vyvolal dotaz správce. Úloha musí

@@ -120,6 +120,7 @@ class GpuSensors:
         self._nvml: Any = None
         self._nv_handles: list[Any] = []
         self._nv_limits: list[dict] = []
+        self._nv_extra: Any = None  # hot spot etc. through the private NVAPI call (single NVIDIA card only)
         try:
             self._adapters = read_adapters()
         except Exception:  # noqa: BLE001
@@ -143,6 +144,10 @@ class GpuSensors:
             self._nv_limits = [self._limits(h) for h in self._nv_handles]
         except Exception:  # noqa: BLE001 - no NVIDIA card / driver
             self._nvml = None
+        if self._nvml is not None and len(self._nv_handles) == 1:
+            from . import nvapi
+
+            self._nv_extra = nvapi.open_sensors()
 
     def _limits(self, h: Any) -> dict:
         """What the card itself considers too much (read once): slowdown temperature and power limit."""
@@ -154,6 +159,22 @@ class GpuSensors:
                 out[key] = fn() or None
             except Exception:  # noqa: BLE001 - not supported by this card
                 pass
+        return out
+
+    def _extra_temps(self) -> dict:
+        from . import nvapi
+
+        try:
+            hotspot, extra = nvapi.interpret(self._nv_extra.read())
+        except Exception:  # noqa: BLE001 - undocumented call: any failure switches it off for good
+            log.info("Čtení dalších čidel NVIDIA selhalo, vypínám je.", exc_info=True)
+            self._nv_extra = None
+            return {}
+        out: dict = {}
+        if hotspot is not None:
+            out["hotspot_c"] = hotspot
+        if extra:
+            out["extra_temps"] = extra
         return out
 
     def _throttle(self, h: Any) -> list[str] | None:
@@ -180,6 +201,8 @@ class GpuSensors:
                 reasons = self._throttle(h)
                 if reasons is not None:
                     row["throttle"] = reasons
+                if self._nv_extra is not None:
+                    row.update(self._extra_temps())
                 for key, fn in (("temp_c", lambda: n.nvmlDeviceGetTemperature(h, n.NVML_TEMPERATURE_GPU)),
                                 ("power_w", lambda: round(n.nvmlDeviceGetPowerUsage(h) / 1000.0)),
                                 ("fan_percent", lambda: n.nvmlDeviceGetFanSpeed(h))):

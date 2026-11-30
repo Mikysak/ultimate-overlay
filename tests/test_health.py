@@ -86,6 +86,17 @@ def test_temperature_power_memory_levels():
     assert got["cpu.temp"] == CRIT and got["cpu.power"] == WARN and got["ram"] == CRIT
 
 
+def test_gpu_hot_spot_and_extra_sensors_have_their_own_limits():
+    by = {c.key: c for c in collect(sample(hotspot_c=96.4, extra_temps=[{"name": "čidlo 2", "temp_c": 80.0}]),
+                                    AlertsConfig())[0]}
+    assert level_of(by["gpu.RTX 5070.hotspot"]) == WARN and by["gpu.RTX 5070.hotspot"].value == 96
+    assert level_of(by["gpu.RTX 5070.čidlo 2"]) == OK and by["gpu.RTX 5070.hotspot"].group == "hotspot grafiky"
+    assert levels(sample(hotspot_c=106.0))["gpu.RTX 5070.hotspot"] == CRIT
+    assert "gpu.RTX 5070.hotspot" not in levels(sample())  # the card does not report it: nothing to watch
+    off = AlertsConfig(gpu_hot_temp_warn=0, gpu_hot_temp_crit=0)
+    assert "gpu.RTX 5070.hotspot" not in levels(sample(hotspot_c=120.0), off)
+
+
 def test_cooling_anomalies():
     assert levels(sample(temp_c=75, percent=5.0))["gpu.RTX 5070.idle_heat"] == WARN  # hot without load
     assert levels(sample(temp_c=75, percent=90.0))["gpu.RTX 5070.idle_heat"] == OK
