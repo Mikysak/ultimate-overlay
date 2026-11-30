@@ -274,6 +274,8 @@ class Controller:
         self.failed_hotkeys = list(hk.failed)
         self.sampler.start()
         self.poller.start()
+        if cfg.sensors.hwinfo and cfg.sensors.hwinfo_task:
+            threading.Thread(target=_start_hwinfo, args=(cfg.sensors.hwinfo_task,), name="hwinfo", daemon=True).start()
         log.info("Overlay připraven – %s ho zobrazí.", hotkey_label(cfg.hotkeys.toggle))
 
         def started() -> None:
@@ -294,6 +296,18 @@ class Controller:
         finally:
             hk.stop()
             self.sampler.stop()
+
+
+def _start_hwinfo(task: str) -> None:  # pragma: no cover - external process
+    from .sensors import hwinfo
+
+    result = hwinfo.ensure_running(task)
+    if result == "started":
+        log.info("HWiNFO spuštěno na pozadí (úloha %s).", task)
+    elif result == "no-task":
+        log.info("HWiNFO neběží a úloha %s neexistuje – jednorázově spusť scripts\\setup_hwinfo.ps1.", task)
+    elif result == "failed":
+        log.warning("HWiNFO se nepodařilo spustit (úloha %s).", task)
 
 
 def _log_event(ev: dict) -> None:

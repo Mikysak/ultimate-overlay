@@ -251,7 +251,7 @@ function renderSensors(s) {
   $("cpufreq").textContent = s.cpu.freq_mhz ? (s.cpu.freq_mhz / 1000).toFixed(2) + " GHz" : "";
   var ct = $("cputemp");
   if (s.cpu.temp_c != null) { ct.textContent = Math.round(s.cpu.temp_c) + " °C"; ct.className = tempClass(s.cpu.temp_c); ct.title = ""; }
-  else { ct.textContent = "– °C"; ct.className = "chip"; ct.title = "Teplotu procesoru čtu z HWiNFO: spusť ho a zapni „Shared Memory Support“."; }
+  else { ct.textContent = "– °C"; ct.className = "chip"; ct.title = "Teplotu procesoru čtu z HWiNFO. Jednorázové nastavení: scripts\\setup_hwinfo.ps1 (viz README)."; }
   var cp = $("cpupow"); cp.hidden = s.cpu.power_w == null; if (s.cpu.power_w != null) cp.textContent = s.cpu.power_w + " W";
   var cores = $("cores"), list = s.cpu.cores || [];
   while (cores.children.length < list.length) cores.appendChild(document.createElement("i"));
@@ -308,7 +308,7 @@ function renderHealth(h) {
     d.appendChild(dot); d.appendChild(t); d.appendChild(w); box.appendChild(d);
   });
   var note = h.watched.length ? "Hlídám: " + h.watched.join(", ") + "." : "Zatím nemám co hlídat.";
-  if (h.missing.length) note += " Nehlídám: " + h.missing.join(", ") + " (spusť HWiNFO se sdílenou pamětí).";
+  if (h.missing.length) note += " Nehlídám: " + h.missing.join(", ") + " (HWiNFO neběží nebo nesdílí hodnoty – viz README).";
   $("hnote").textContent = note;
   var ev = $("hevents"); ev.hidden = !h.events.length; ev.textContent = "";
   h.events.slice(0, 3).forEach(function (e) {

@@ -119,6 +119,27 @@ def test_hwinfo_rejects_dead_or_truncated_memory():
     assert len(hwinfo.parse(good[:-400])) == 1  # a short buffer yields what fits, never an exception
 
 
+def test_hwinfo_is_started_through_its_task_only_when_needed():
+    calls = []
+
+    def run(code):
+        def _run(cmd):
+            calls.append(cmd)
+            return code
+        return _run
+
+    assert hwinfo.ensure_running("", lambda: False, run(0)) == "off" and calls == []
+    assert hwinfo.ensure_running("Ultimate Overlay HWiNFO", lambda: True, run(0)) == "running" and calls == []
+    assert hwinfo.ensure_running(" Ultimate Overlay HWiNFO ", lambda: False, run(0)) == "started"
+    assert calls == [["schtasks", "/run", "/tn", "Ultimate Overlay HWiNFO"]]
+    assert hwinfo.ensure_running("x", lambda: False, run(1)) == "no-task"  # setup script was not run yet
+
+    def boom(cmd):
+        raise OSError("no schtasks")
+
+    assert hwinfo.ensure_running("x", lambda: False, boom) == "failed"
+
+
 # --- rates -----------------------------------------------------------------------------------------
 
 def test_rate():

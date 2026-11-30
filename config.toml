@@ -15,6 +15,7 @@ start_visible = false
 [sensors]
 interval_ms = 1000       # jak často se měří, když je overlay vidět (skrytý jen hlídá, viz [alerts])
 hwinfo = true            # teplota procesoru z HWiNFO (Shared Memory Support), když běží
+hwinfo_task = "Ultimate Overlay HWiNFO"   # úloha, kterou overlay spustí HWiNFO skrytě (jednou: scripts\setup_hwinfo.ps1); "" = nespouštět
 top_processes = 4        # 0 = nezobrazovat nejvytíženější programy
 
 [alerts]                 # hlídání hardwaru; limit 0 = danou věc nehlídat

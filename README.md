@@ -79,12 +79,25 @@ Limit `0` v `[alerts]` danou kontrolu vypne, `enabled = false` vypne hlídání 
 grafika NVIDIA, RAM a VRAM – karta to v panelu říká („Nehlídám: teplota procesoru“). Na pozadí se z grafik čte jen
 NVIDIA (NVML); karta AMD se bez HWiNFO hlídá, jen když je panel vidět.
 
-### Teplota procesoru
+### Teplota procesoru (HWiNFO na pozadí)
 
 Windows neumí teplotu stolního procesoru přečíst bez ovladače v jádře, proto ji overlay sám neměří a bere ji
-z **HWiNFO** (na tomto PC je nainstalované): spusť HWiNFO v režimu „Sensors-only“ a v nastavení zapni
-**Shared Memory Support**. Bezplatná verze sdílenou paměť po 12 hodinách vypne (stačí znovu zapnout).
-Bez HWiNFO je u procesoru „– °C“; teplota grafiky NVIDIA funguje vždy.
+z **HWiNFO** (na tomto PC je nainstalované). HWiNFO potřebuje práva správce, takže ho overlay nemůže skrytě
+spustit sám – jednou je potřeba spustit nastavení a potvrdit dotaz správce:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup_hwinfo.ps1           # jednorázově (jedno potvrzení správce)
+powershell -ExecutionPolicy Bypass -File scripts\setup_hwinfo.ps1 -DryRun   # jen vypíše, co by změnil
+powershell -ExecutionPolicy Bypass -File scripts\setup_hwinfo.ps1 -Remove   # vrátit zpět
+```
+
+Skript nastaví HWiNFO (jen senzory, sdílení hodnot, start minimalizovaně do oznamovací oblasti, bez úvodních oken)
+a vytvoří naplánovanou úlohu „Ultimate Overlay HWiNFO“ bez spouštěče. Overlay ji při svém startu spustí, když
+HWiNFO neběží (`[sensors] hwinfo_task`) – bez dotazu správce, bez okna a bez tlačítka na hlavním panelu; zůstane
+jen ikona v oznamovací oblasti. Na konci skript sám vypíše, jestli overlay teplotu procesoru vidí.
+
+Bezplatná verze HWiNFO sdílení hodnot po 12 hodinách vypne (znovu se zapne v jeho nastavení nebo jeho
+restartem); skript to neobchází. Bez HWiNFO je u procesoru „– °C“; teplota grafiky NVIDIA funguje vždy.
 
 ### Discord
 
@@ -115,7 +128,8 @@ Struktura: `ultimate_overlay/app.py` (okno, API pro stránku, řízení), `hotke
 ## Co zatím chybí
 
 - Čtení z HWiNFO je pokryté testy na umělých datech, ale naostro neověřené (HWiNFO při vývoji neběželo) –
-  s ním i hlídání teploty a příkonu procesoru, disků a desky.
+  s ním i hlídání teploty a příkonu procesoru, disků a desky. Neověřený je i `scripts\setup_hwinfo.ps1`
+  (vyzkoušen jen `-DryRun`; názvy voleb v HWiNFO64.INI jsou pro verzi 8.34 neověřené).
 - Hlídání grafiky AMD na pozadí (teplota a příkon přes HWiNFO, VRAM přes čítače Windows).
 - Upozornění na telefon (např. přes Jarvise), když u PC nikdo není.
 - Teplota grafik AMD/Intel (čítače Windows ji nemají) – přijde přes HWiNFO.

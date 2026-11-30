@@ -132,6 +132,42 @@ def read_raw() -> bytes | None:  # pragma: no cover - Windows shared memory
         k32.CloseHandle(handle)
 
 
+PROCESS_NAMES = ("hwinfo64.exe", "hwinfo32.exe", "hwinfo.exe")
+
+
+def process_running() -> bool:  # pragma: no cover - process list
+    import psutil
+
+    return any((p.info.get("name") or "").lower() in PROCESS_NAMES for p in psutil.process_iter(["name"]))
+
+
+def start_command(task: str) -> list[str]:
+    """HWiNFO needs administrator rights; the scheduled task made by scripts\\setup_hwinfo.ps1 starts it elevated
+    and hidden without a UAC prompt. Running an existing task needs no rights."""
+    return ["schtasks", "/run", "/tn", task]
+
+
+def ensure_running(task: str, is_running: Any = None, run: Any = None) -> str:
+    """Start HWiNFO through its scheduled task when it is not running.
+    Returns 'off' (no task configured), 'running', 'started', 'no-task' (setup not done) or 'failed'."""
+    if not task.strip():
+        return "off"
+    if (is_running or process_running)():
+        return "running"
+    if run is None:
+        import subprocess
+
+        def run(cmd: list[str]) -> int:
+            return subprocess.run(cmd, capture_output=True, timeout=15, stdin=subprocess.DEVNULL,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+    try:
+        code = run(start_command(task.strip()))
+    except Exception:  # noqa: BLE001 - schtasks missing / timed out
+        log.debug("Spuštění úlohy HWiNFO selhalo", exc_info=True)
+        return "failed"
+    return "started" if code == 0 else "no-task"
+
+
 def sample() -> dict[str, Any] | None:
     """Summary dict, or None when HWiNFO is not available."""
     try:

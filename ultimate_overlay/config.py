@@ -28,6 +28,9 @@ class WindowConfig:
 class SensorsConfig:
     interval_ms: int = 1000  # sampling period while the overlay is visible (hidden: see AlertsConfig.interval_s)
     hwinfo: bool = True  # read CPU temperature etc. from HWiNFO's shared memory when it is running
+    # Scheduled task that starts HWiNFO hidden and elevated (made once by scripts\setup_hwinfo.ps1); the overlay
+    # runs it at startup when HWiNFO is not running. "" = never start HWiNFO.
+    hwinfo_task: str = "Ultimate Overlay HWiNFO"
     top_processes: int = 4  # 0 = do not list processes
     history: int = 60  # points kept for the sparklines
 
