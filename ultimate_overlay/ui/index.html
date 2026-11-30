@@ -12,7 +12,7 @@ html,body{margin:0;height:100%;background:transparent;color:var(--text);
   font:13px/1.35 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
 #panel{height:100%;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);
   border-radius:14px;overflow:hidden}
-header{display:flex;align-items:baseline;gap:10px;padding:12px 14px 8px}
+header{display:flex;align-items:baseline;gap:10px;padding:12px 14px 8px;cursor:move}
 #clock{font-size:26px;font-weight:600;letter-spacing:.5px}
 #date{color:var(--muted)}
 #close{margin-left:auto;background:none;border:0;color:var(--muted);font-size:18px;cursor:pointer;padding:2px 6px;border-radius:6px}
@@ -104,7 +104,7 @@ kbd{background:var(--bar);border-radius:5px;padding:1px 6px;font:inherit;color:v
 </head>
 <body>
 <div id="panel">
-  <header>
+  <header class="pywebview-drag-region" title="Přetáhni myší, dvojklik = zpět ke kraji">
     <span id="clock">--:--</span><span id="date"></span>
     <button id="close" title="Skrýt (Esc)">✕</button>
   </header>
@@ -279,8 +279,15 @@ function renderSensors(s) {
     var d = box.children[i], q = function (c) { return d.querySelector("." + c); };
     q("name").textContent = g.name;
     var t = q("t"); t.hidden = g.temp_c == null; if (g.temp_c != null) { t.textContent = g.temp_c + " °C"; t.className = tempClass(g.temp_c) + " t"; }
-    var hs = q("h"), ex = (g.extra_temps || []).map(function (x) { return x.name + " " + Math.round(x.temp_c) + " °C"; }).join(", ");
-    hs.hidden = g.hotspot_c == null; if (g.hotspot_c != null) { hs.textContent = "hotspot " + Math.round(g.hotspot_c) + " °C"; hs.className = (g.hotspot_c >= 105 ? "chip hot" : g.hotspot_c >= 95 ? "chip warn" : "chip") + " h"; hs.title = ex ? "Další čidla karty: " + ex : ""; }
+    var hs = q("h"), parts = [];
+    if (g.hotspot_c != null) parts.push(["hotspot", g.hotspot_c]);
+    (g.extra_temps || []).forEach(function (x) { parts.push([x.name, x.temp_c]); });
+    hs.hidden = !parts.length;
+    if (parts.length) {
+      var top = Math.max.apply(null, parts.map(function (x) { return x[1]; }));
+      hs.textContent = parts.map(function (x) { return x[0] + " " + Math.round(x[1]) + " °C"; }).join(" · ");
+      hs.className = (top >= 105 ? "chip hot" : top >= 95 ? "chip warn" : "chip") + " h";
+    }
     var w = q("w"); w.hidden = g.power_w == null; if (g.power_w != null) w.textContent = g.power_w + " W";
     var f = q("f"); f.hidden = g.fan_percent == null; if (g.fan_percent != null) f.textContent = "větrák " + g.fan_percent + " %";
     var pct = g.percent == null ? 0 : g.percent; barColor(q("u"), pct); q("uv").textContent = g.percent == null ? "–" : Math.round(pct) + " %";
@@ -358,6 +365,11 @@ async function start() {
 }
 
 window.onShow = function () { shown = true; tick(); };
+// The header is a pywebview drag region; the close button must not start a drag, a double click docks the panel again.
+$("close").addEventListener("mousedown", function (e) { e.stopPropagation(); });
+document.querySelector("header").addEventListener("dblclick", function (e) {
+  if (!e.target.closest("button")) pywebview.api.reset_position();
+});
 function hide() { shown = false; pywebview.api.hide(); }
 $("close").onclick = hide;
 $("quit").onclick = function () { if (this.dataset.sure) { pywebview.api.quit(); return; } this.dataset.sure = "1"; this.textContent = "Opravdu ukončit?"; var b = this; setTimeout(function () { b.dataset.sure = ""; b.textContent = "⏻"; }, 3000); };

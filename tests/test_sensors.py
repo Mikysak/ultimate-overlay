@@ -52,12 +52,13 @@ def test_merge_without_nvml_and_with_an_unlisted_nvidia_card():
     assert rows == [{"vendor": "NVIDIA", "name": "NVIDIA X", "percent": 1.0}]
 
 
-def test_nvapi_slots_hot_spot_and_other_sensors():
-    rtx5070 = [255.0, 51.5, 46.0] + [255.0] * 14  # as read on this PC under load: slot 0 unused
-    assert nvapi.interpret(rtx5070) == (51.5, [{"name": "čidlo 2", "temp_c": 46.0}])
-    rtx40 = [60.0, 72.3] + [255.0] * 7 + [68.0]  # slot 0 = core (comes from NVML), 9 = memory junction
+def test_nvapi_slot_layouts():
+    rtx5070 = [255.0, 45.5, 50.0] + [255.0] * 14  # as read on this PC: slot 1 = core, slot 2 = memory junction
+    assert nvapi.interpret(rtx5070) == (None, [{"name": "paměti", "temp_c": 50.0}])  # no hot spot on RTX 50
+    rtx40 = [60.0, 72.3] + [255.0] * 7 + [68.0]  # slot 0 = core (comes from NVML), 1 = hot spot, 9 = memory
     assert nvapi.interpret(rtx40) == (72.3, [{"name": "paměti", "temp_c": 68.0}])
     assert nvapi.interpret([255.0, 255.0, 0.0]) == (None, []) and nvapi.interpret([]) == (None, [])
+    assert nvapi.interpret([255.0, 40.0, 41.0, 42.0])[1][1] == {"name": "čidlo 3", "temp_c": 42.0}
 
 
 # --- HWiNFO ----------------------------------------------------------------------------------------
@@ -66,7 +67,11 @@ def _name(text: str, size: int = 128) -> bytes:
     return text.encode("latin-1").ljust(size, b"\0")
 
 
-def build_shared_memory(sensors: list[str], readings: list[tuple], signature: bytes = b"SiWH") -> bytes:
+TRANSLATED = {"Drive Temperature": "Teplota disku", "CPU Package Power": "Celkova spotreba CPU",
+              "GPU Memory Junction Temperature": "Teplota spojeni pameti GPU"}
+
+
+def build_shared_memory(sensors: list[str], readings: list[tuple], signature: bytes = b"HWiS") -> bytes:
     """Same layout HWiNFO publishes; `readings` = (type, sensor index, label, unit, value)."""
     s_size, r_size = 264, 316
     s_off = 44
@@ -74,23 +79,27 @@ def build_shared_memory(sensors: list[str], readings: list[tuple], signature: by
     head = hwinfo.HEADER.pack(signature, 2, 1, 0, s_off, s_size, len(sensors), r_off, r_size, len(readings))
     body = b"".join(struct.pack("<II", i, 0) + _name(n) + _name("") for i, n in enumerate(sensors))
     for rtype, sidx, label, unit, value in readings:
-        body += (struct.pack("<III", rtype, sidx, 0) + _name(label) + _name("") + _name(unit, 16)
+        user = TRANSLATED.get(label, "")  # HWiNFO translates the user label, never the original one
+        body += (struct.pack("<III", rtype, sidx, 0) + _name(label) + _name(user) + _name(unit, 16)
                  + struct.pack("<dddd", value, value, value, value))
     return head + body
 
 
 def test_hwinfo_parse_and_summary():
     buf = build_shared_memory(
-        ["CPU [#0]: AMD Ryzen 5 7600X: Enhanced", "S.M.A.R.T.: Samsung SSD 990 PRO 2TB", "GIGABYTE B650 (ITE IT8689E)"],
+        ["CPU [#0]: AMD Ryzen 5 7600X: Enhanced", "S.M.A.R.T.: Samsung SSD 990 PRO 2TB (S5H9NS0R) [C:, E:]",
+         "GIGABYTE B650 (ITE IT8689E)"],
         [(hwinfo.TYPE_TEMP, 0, "CPU (Tctl/Tdie)", "°C", 58.4),
          (hwinfo.TYPE_TEMP, 0, "CPU Die (average)", "°C", 55.0),
          (hwinfo.TYPE_POWER, 0, "CPU Package Power", "W", 41.7),
-         (hwinfo.TYPE_TEMP, 1, "Drive Temperature", "°C", 44.0),
          (hwinfo.TYPE_TEMP, 2, "Motherboard", "°C", 36.0),
+         (hwinfo.TYPE_TEMP, 1, "Drive Temperature", "°C", 44.0),
+         (hwinfo.TYPE_TEMP, 1, "Drive Temperature 3", "°C", 74.0),  # controller hot spot: not the drive's limit
          (hwinfo.TYPE_FAN, 2, "CPU", "RPM", 900.0),
          (hwinfo.TYPE_TEMP, 2, "Temperature 5", "°C", 200.0)])
     readings = hwinfo.parse(buf)
-    assert len(readings) == 7 and readings[0]["sensor"].startswith("CPU [#0]")
+    assert len(readings) == 8 and readings[0]["sensor"].startswith("CPU [#0]")
+    assert readings[3]["label"] == "Motherboard" and readings[4]["label"] == "Drive Temperature"  # English
     assert readings[0]["unit"] == "°C" and readings[0]["value"] == pytest.approx(58.4)
     out = hwinfo.summarize(readings)
     assert out["cpu_temp_c"] == 58.4 and out["cpu_power_w"] == 42
@@ -120,7 +129,7 @@ def test_hwinfo_cpu_temp_fallbacks_and_missing():
 
 def test_hwinfo_rejects_dead_or_truncated_memory():
     with pytest.raises(ValueError):
-        hwinfo.parse(build_shared_memory(["x"], [], signature=b"DAED"))
+        hwinfo.parse(build_shared_memory(["x"], [], signature=b"DEAD"))
     with pytest.raises(ValueError):
         hwinfo.parse(b"\0" * 10)
     good = build_shared_memory(["CPU"], [(hwinfo.TYPE_TEMP, 0, "CPU (Tctl/Tdie)", "°C", 50.0)] * 3)

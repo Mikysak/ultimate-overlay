@@ -111,7 +111,7 @@ def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
             if a.gpu_hot_temp_warn or a.gpu_hot_temp_crit:
                 checks.append(Check(f"{key}.{slot}", f"{name}: {label}", round(value), "°C",
                                     a.gpu_hot_temp_warn or None, a.gpu_hot_temp_crit or None, 3,
-                                    group="hotspot grafiky"))
+                                    group="další čidla grafiky"))
         if g.get("power_w") is not None:
             limit = a.gpu_power_w or (round(g["power_limit_w"] * 1.1) if g.get("power_limit_w") else 0)
             if limit:
@@ -129,7 +129,7 @@ def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
                                 text=f"{name} snižuje výkon: {', '.join(reasons)}", sustain_s=5))
 
     limits = {"drive": (a.drive_temp_warn, a.drive_temp_crit, "teploty disků"),
-              "gpu": (a.gpu_hot_temp_warn, a.gpu_hot_temp_crit, "hotspot grafiky")}
+              "gpu": (a.gpu_hot_temp_warn, a.gpu_hot_temp_crit, "další čidla grafiky")}
     for x in sample.get("temps") or []:
         warn, crit, group = limits.get(x.get("kind"), (a.board_temp_warn, a.board_temp_crit, "teploty desky"))
         if warn or crit:

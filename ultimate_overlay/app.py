@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from .config import Config
+from . import placement, screen
 from .hotkeys import HotkeyThread, hotkey_label
+from .screen import work_area  # noqa: F401 - re-exported
 
 log = logging.getLogger(__name__)
 
@@ -18,18 +20,6 @@ TITLE = "Ultimate Overlay"
 UI_FILE = Path(__file__).resolve().parent / "ui" / "index.html"
 MUTEX_NAME = "Local\\UltimateOverlaySingleInstance"
 OFFSCREEN = -20000  # where the panel is created: pywebview shows a transparent window while its page loads
-
-
-def work_area() -> tuple[int, int, int, int]:  # pragma: no cover - Windows only
-    """(left, top, right, bottom) of the primary monitor without the taskbar."""
-    import ctypes
-    from ctypes import wintypes
-
-    rect = wintypes.RECT()
-    if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):  # SPI_GETWORKAREA
-        return rect.left, rect.top, rect.right, rect.bottom
-    u = ctypes.windll.user32
-    return 0, 0, u.GetSystemMetrics(0), u.GetSystemMetrics(1)
 
 
 def geometry(area: tuple[int, int, int, int], width: int, side: str, margin: int) -> tuple[int, int, int, int]:
@@ -174,6 +164,9 @@ class Api:
     def hide(self) -> None:
         self._ctl.hide()
 
+    def reset_position(self) -> None:
+        self._ctl.reset_position()
+
     def quit(self) -> None:
         self._ctl.quit()
 
@@ -195,7 +188,7 @@ class Controller:
         self.visible = False
         self.failed_hotkeys: list[str] = []
         self.window: Any = None
-        self._pos = (0, 0)
+        self._placed: tuple[int, int] | None = None  # where show() put the panel (to notice a drag)
         self.sampler = Sampler(cfg.sensors.interval_ms, cfg.sensors.top_processes, cfg.sensors.hwinfo,
                                cfg.sensors.history, watch_interval_s=a.interval_s if a.enabled else 0.0,
                                on_sample=self._on_sample if a.enabled else None)
@@ -222,18 +215,58 @@ class Controller:
         self.visible = True
         self.sampler.active.set()
         self.poller.kick.set()
-        self.window.move(*self._pos)
+        self._place()
         self.window.show()
         _bring_to_front(TITLE)
         self._js("window.onShow && window.onShow()")
 
+    def _box(self) -> tuple[int, int, int, int]:  # pragma: no cover - Windows only
+        """Where the panel belongs on the screens as they are right now (resolution and monitors change)."""
+        w = self.cfg.window
+        area = screen.work_area()
+        default = geometry(area, w.width, w.side, w.margin)
+        box = placement.choose_position(placement.load_state(), default, screen.virtual_bounds(), area)
+        return box
+
+    def _place(self) -> None:  # pragma: no cover - Windows only
+        """Move and resize the hidden window in one call, before it is shown (no flash at the old place)."""
+        x, y, w, h = self._box()
+        self._placed = (x, y)
+        try:
+            hwnd = screen.find_window(TITLE)
+            if hwnd and screen.place_window(hwnd, x, y, w, h):
+                return
+        except Exception:  # noqa: BLE001
+            log.exception("Umístění panelu selhalo")
+        self.window.move(x, y)  # fallback: pywebview's own move (no resize)
+
+    def _remember_position(self) -> None:  # pragma: no cover - Windows only
+        """Save the position when the user has dragged the panel since it was placed."""
+        try:
+            rect = screen.window_rect(screen.find_window(TITLE))
+            if rect and self._placed and (rect[0], rect[1]) != self._placed:
+                if placement.save_state((rect[0], rect[1])):
+                    self._placed = (rect[0], rect[1])
+        except Exception:  # noqa: BLE001
+            log.debug("Uložení polohy selhalo", exc_info=True)
+
+    def reset_position(self) -> None:  # pragma: no cover - GUI
+        """Double click on the top bar: dock to the edge again and forget the saved position."""
+        placement.save_state(None)
+        if self.visible:
+            self._place()
+
     def hide(self) -> None:  # pragma: no cover - GUI
+        if self.visible:
+            self._remember_position()
         self.visible = False
         self.sampler.active.clear()  # nothing is sampled while hidden: zero cost during a game
         if self.window is not None:
             self.window.hide()
 
     def quit(self) -> None:  # pragma: no cover - GUI
+        if self.visible:
+            self._remember_position()
         self.sampler.active.clear()
         if self.banner is not None:
             self.banner.destroy()
@@ -257,10 +290,9 @@ class Controller:
         import webview
 
         cfg = self.cfg
-        area = work_area()
+        area = screen.work_area()
         previous = _foreground_window()  # creating the (hidden) windows takes the focus: give it back afterwards
         x, y, w, h = geometry(area, cfg.window.width, cfg.window.side, cfg.window.margin)
-        self._pos = (x, y)
         self.window = webview.create_window(
             TITLE, url=UI_FILE.as_uri(), width=w, height=h, x=OFFSCREEN, y=OFFSCREEN, frameless=True, easy_drag=False,
             on_top=True, transparent=True, resizable=False, hidden=True, js_api=self.api)

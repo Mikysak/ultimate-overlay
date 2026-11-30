@@ -11,7 +11,9 @@
 #   2. A scheduled task "Ultimate Overlay HWiNFO" WITHOUT a trigger, running HWiNFO with highest privileges as the
 #      logged-on user. HWiNFO needs administrator rights for its driver; started through the task it gets them
 #      without a UAC prompt. The overlay starts the task when HWiNFO is not running.
-#      The task runs the EXE from Program Files (writable only by administrators) - do not point it elsewhere.
+#      The task starts HWiNFO through rundll32 (ShellExecute), because HWiNFO's uiAccess manifest makes a direct
+#      start from the Task Scheduler fail. Both rundll32 and the EXE live in folders writable only by
+#      administrators - do not point the task elsewhere.
 # Note: the free HWiNFO switches shared memory off after 12 hours; this setup does not work around that.
 param(
     [switch]$DryRun,
@@ -101,16 +103,34 @@ try {
         Set-Content -LiteralPath $ini -Value $new -Encoding Ascii
         Write-Host "Nastaveni HWiNFO zapsano ($ini)."
 
-        $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $HwinfoDir
+        # HWiNFO's manifest asks for uiAccess: such a program cannot be started by CreateProcess (which is what the
+        # Task Scheduler does) - it fails with "elevation required" (0x800702E4) even from an elevated task. It has
+        # to go through ShellExecute. rundll32 does that without showing any window; `cmd /c start` is the fallback.
+        $sys = Join-Path $env:SystemRoot "System32"
+        $launchers = @(
+            @{ Name = "rundll32"; Exe = (Join-Path $sys "rundll32.exe"); Args = "shell32.dll,ShellExec_RunDLL `"$exe`"" },
+            @{ Name = "cmd start"; Exe = (Join-Path $sys "cmd.exe"); Args = "/c start `"`" `"$exe`"" }
+        )
         $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-        Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings `
-            -Description "Starts HWiNFO hidden for Ultimate Overlay (started on demand by the overlay)." -Force | Out-Null
-        Write-Host "Uloha '$TaskName' vytvorena pro uzivatele $user."
-
-        Start-ScheduledTask -TaskName $TaskName
-        Write-Host "HWiNFO spusteno, cekam 15 s na senzory..."
+        $running = $false
+        foreach ($l in $launchers) {
+            $action = New-ScheduledTaskAction -Execute $l.Exe -Argument $l.Args -WorkingDirectory $HwinfoDir
+            Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings `
+                -Description "Starts HWiNFO hidden for Ultimate Overlay (started on demand by the overlay)." -Force | Out-Null
+            Write-Host "Uloha '$TaskName' vytvorena pro uzivatele $user (spousteni pres $($l.Name))."
+            Start-ScheduledTask -TaskName $TaskName
+            foreach ($i in 1..10) {
+                Start-Sleep -Seconds 1
+                if (Get-Process HWiNFO64 -ErrorAction SilentlyContinue) { $running = $true; break }
+            }
+            if ($running) { break }
+            $code = (Get-ScheduledTaskInfo -TaskName $TaskName).LastTaskResult
+            Write-Host ("  HWiNFO se nespustilo (vysledek ulohy 0x{0:X8})." -f $code)
+        }
+        if (-not $running) { throw "HWiNFO se z naplanovane ulohy nepodarilo spustit zadnym zpusobem." }
+        Write-Host "HWiNFO bezi, cekam 15 s na senzory..."
         Start-Sleep -Seconds 15
         $py = Join-Path $root ".venv\Scripts\python.exe"
         if (Test-Path $py) {

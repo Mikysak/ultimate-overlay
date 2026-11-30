@@ -16,7 +16,7 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 MAP_NAME = "Global\\HWiNFO_SENS_SM2"
-SIGNATURE_LIVE = b"SiWH"  # 'HWiS' as a little-endian DWORD
+SIGNATURE_LIVE = b"HWiS"  # as the bytes appear in memory (verified against HWiNFO 8.34); a closed HWiNFO leaves "DEAD"
 HEADER = struct.Struct("<4sIIqIIIIII")
 TYPE_TEMP, TYPE_FAN, TYPE_POWER = 1, 3, 5
 _CPU_TEMP_LABELS = ("cpu (tctl/tdie)", "cpu die (average)", "cpu package", "cpu (tctl)", "cpu (tdie)",
@@ -53,12 +53,19 @@ def parse(buf: bytes) -> list[dict]:
         if base + 316 > len(buf):
             break
         rtype, sidx, _rid = struct.unpack_from("<III", buf, base)
-        label = _text(buf[base + 140:base + 268]) or _text(buf[base + 12:base + 140])
+        # the original label is always English; the "user" label (offset 140) is translated to HWiNFO's language
+        label = _text(buf[base + 12:base + 140]) or _text(buf[base + 140:base + 268])
         unit = _text(buf[base + 268:base + 284])
         (value,) = struct.unpack_from("<d", buf, base + 284)
         out.append({"sensor": sensors[sidx] if sidx < len(sensors) else "", "label": label, "type": rtype,
                     "unit": unit, "value": value})
     return out
+
+
+def _drive_name(sensor: str) -> str:
+    """'S.M.A.R.T.: KINGSTON SFYRD2000G (50026B73…) [F:]' -> 'KINGSTON SFYRD2000G'."""
+    name = sensor.split(":", 1)[-1].strip()
+    return name.split(" (")[0].split(" [")[0].strip() or name
 
 
 def pick_cpu_temp(readings: list[dict]) -> float | None:
@@ -84,19 +91,21 @@ def summarize(readings: list[dict]) -> dict[str, Any]:
             continue
         low = r["label"].lower()
         name = next((text for key, text in _GPU_EXTRA if low.startswith(key)), None)
-        if name and name not in seen and len(out["temps"]) < 6:
+        if name and name not in seen and len(out["temps"]) < 8:
             seen.add(name)
             out["temps"].append({"name": name, "temp_c": round(r["value"]), "kind": "gpu"})
-    for r in readings:
-        if r["type"] != TYPE_TEMP or not 0 < r["value"] < 150:
-            continue
-        low, sensor = r["label"].lower(), r["sensor"].lower()
-        if low.startswith(("drive temperature", "motherboard", "system", "vrm", "chipset", "pch")) \
-                and (sensor, low) not in seen and len(out["temps"]) < 6:
-            seen.add((sensor, low))
-            name = r["sensor"].split(":")[-1].strip() if low.startswith("drive") else r["label"]
-            out["temps"].append({"name": name[:26], "temp_c": round(r["value"]),
-                                 "kind": "drive" if low.startswith("drive") else "board"})
+    for kind in ("drive", "board"):  # drives before the board: with the cap below they matter more
+        for r in readings:
+            if r["type"] != TYPE_TEMP or not 0 < r["value"] < 150:
+                continue
+            low, sensor = r["label"].lower(), r["sensor"].lower()
+            # only a drive's main sensor: "Drive Temperature 2 / 3" are controller hot spots with other limits
+            is_drive = low == "drive temperature"
+            is_board = low.startswith(("motherboard", "system", "vrm", "vsoc", "chipset", "pch"))
+            if (is_drive if kind == "drive" else is_board) and (sensor, low) not in seen and len(out["temps"]) < 8:
+                seen.add((sensor, low))
+                name = _drive_name(r["sensor"]) if is_drive else r["label"]
+                out["temps"].append({"name": name[:26], "temp_c": round(r["value"]), "kind": kind})
     return out
 
 

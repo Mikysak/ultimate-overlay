@@ -4,9 +4,10 @@ The public libraries (NVML, documented NVAPI) report only the core temperature. 
 with an undocumented call (interface id 0x65FE3AAD); it needs no administrator rights and no extra driver. Being
 undocumented it may change with a driver update, so every failure simply switches this source off.
 
-Layout known from RTX 30/40 cards: slot 0 = core, 1 = hot spot, 9 = memory junction; unused slots read 255.
-On the RTX 5070 (checked 30. 11. 2026) slot 0 is unused, slot 1 follows the core but peaks higher and faster under
-load (hot-spot behaviour) and slot 2 is a slower sensor of unknown placement.
+Slot layout (unused slots read 255):
+- RTX 30/40: slot 0 = core, 1 = hot spot, 9 = memory junction.
+- RTX 50 (checked on an RTX 5070 against HWiNFO, 30. 11. 2026): slot 0 unused, slot 1 = core (the same value
+  HWiNFO shows as "GPU Temperature"), slot 2 = memory junction. The hot spot is not exposed on these cards.
 """
 from __future__ import annotations
 
@@ -15,20 +16,25 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-SLOT_HOTSPOT = 1
-SLOT_NAMES = {9: "paměti"}  # other slots are shown as "čidlo N"
 ID_INITIALIZE, ID_ENUM_GPUS, ID_THERMAL_SENSORS = 0x0150E828, 0xE5AC921F, 0x65FE3AAD
 MAX_SLOTS = 32
 
 
 def interpret(temps: list[float]) -> tuple[float | None, list[dict]]:
-    """(hot spot, other sensors) from the raw slot values; slot 0 (core) and invalid slots are left out."""
-    def valid(v: float) -> bool:
-        return 0 < v < 150  # unused slots read 255
+    """(hot spot, other sensors) from the raw slot values. The core temperature comes from NVML, so its slot is
+    left out; which slot that is tells the two layouts apart."""
+    def valid(i: int) -> bool:
+        return i < len(temps) and 0 < temps[i] < 150  # unused slots read 255
 
-    hotspot = round(temps[SLOT_HOTSPOT], 1) if len(temps) > SLOT_HOTSPOT and valid(temps[SLOT_HOTSPOT]) else None
-    extra = [{"name": SLOT_NAMES.get(i, f"čidlo {i}"), "temp_c": round(v, 1)}
-             for i, v in enumerate(temps) if i > SLOT_HOTSPOT and valid(v)]
+    if valid(0):  # RTX 30/40 layout
+        hotspot = round(temps[1], 1) if valid(1) else None
+        names = {9: "paměti"}
+        rest = range(2, len(temps))
+    else:  # RTX 50 layout: slot 1 is the core, there is no hot spot sensor
+        hotspot = None
+        names = {2: "paměti"}
+        rest = range(2, len(temps))
+    extra = [{"name": names.get(i, f"čidlo {i}"), "temp_c": round(temps[i], 1)} for i in rest if valid(i)]
     return hotspot, extra
 
 

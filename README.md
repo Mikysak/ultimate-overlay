@@ -19,6 +19,7 @@ nestojí žádný znatelný výkon.
 | patička | stav hlasového agenta Jarvis (režim), pokud běží | `http://127.0.0.1:8765/api/status` |
 
 Ovládání: **Ctrl+Shift+O** zobrazit/skrýt, **Esc** skrýt, **mezerník** přehrát/pozastavit, ⏻ ukončit.
+Panel jde chytit za horní lištu (hodiny) a přesunout kamkoli; poloha se pamatuje i po restartu (`state.json`). **Dvojklik na lištu** ho vrátí ke kraji obrazovky. Poloha a výška se počítají při každém zobrazení, takže se panel přizpůsobí aktuálnímu rozlišení a monitorům; když by uložená poloha už nebyla na obrazovce vidět, panel se přichytí ke kraji.
 Zkratka je registrovaná globálně, takže ji dostane jen overlay – v jiných programech (např. správce záložek
 v prohlížeči) po dobu běhu overlaye nic neudělá. Změna: `[hotkeys] toggle` v `config.toml`.
 
@@ -61,7 +62,7 @@ klesne zřetelně pod limit a vydrží tam 15 s.
 | Co se hlídá | Výchozí limit | Zdroj |
 |---|---|---|
 | teplota grafiky (jádro) | varování 83 °C, kritická = teplota, při které karta sama zpomaluje (RTX 5070: 87 °C) | NVML |
-| hotspot a další čidla grafiky | varování 95 °C, kritická 105 °C | neveřejné rozhraní ovladače NVIDIA (funguje i na pozadí, bez HWiNFO), případně HWiNFO |
+| paměti grafiky (u starších karet i hotspot) | varování 95 °C, kritická 105 °C | neveřejné rozhraní ovladače NVIDIA (funguje i na pozadí, bez HWiNFO), případně HWiNFO |
 | příkon grafiky | limit příkonu karty + 10 % (RTX 5070: 275 W) | NVML |
 | grafika snižuje výkon (teplota, napájení) | hned, jak to karta ohlásí | NVML |
 | větrák grafiky stojí | 0 % při 70 °C a víc | NVML |
@@ -72,11 +73,11 @@ klesne zřetelně pod limit a vydrží tam 15 s.
 | teploty disků / desky | 65 / 75 °C, deska 90 / 105 °C | HWiNFO |
 | horko bez zátěže (podezření na chlazení) | procesor 75 °C pod 20 % zátěže, grafika 70 °C pod 15 %, déle než minutu | NVML, HWiNFO |
 
-Veřejná knihovna NVIDIA (NVML) dává jen teplotu jádra. Hotspot a další čidla čte overlay neveřejným voláním
-ovladače, které používají i monitorovací programy – bez práv správce a bez HWiNFO. Na RTX 5070 tak vidí dvě čidla:
-jedno se při zátěži chová jako hotspot (v panelu „hotspot“), druhé je pomalejší a neví se, kde na kartě leží
-(„čidlo 2“, v bublině u hotspotu). Volání není zdokumentované: po aktualizaci ovladače může přestat fungovat,
-overlay pak tato čidla jen přestane ukazovat.
+Veřejná knihovna NVIDIA (NVML) dává jen teplotu jádra. Další čidla čte overlay neveřejným voláním ovladače,
+které používají i monitorovací programy – bez práv správce a bez HWiNFO. Na RTX 5070 tak získá **teplotu pamětí**
+(ověřeno proti HWiNFO: stejná hodnota jako „GPU Memory Junction Temperature“). **Hotspot karty řady RTX 50
+nezveřejňují** – nevidí ho ani HWiNFO; u karet RTX 30/40 ho overlay ukáže. Volání není zdokumentované: po
+aktualizaci ovladače může přestat fungovat, overlay pak tato čidla jen přestane ukazovat.
 
 Limit `0` v `[alerts]` danou kontrolu vypne, `enabled = false` vypne hlídání celé. Bez běžícího HWiNFO se hlídá jen
 grafika NVIDIA, RAM a VRAM – karta to v panelu říká („Nehlídám: teplota procesoru“). Na pozadí se z grafik čte jen
@@ -130,9 +131,8 @@ Struktura: `ultimate_overlay/app.py` (okno, API pro stránku, řízení), `hotke
 
 ## Co zatím chybí
 
-- Čtení z HWiNFO je pokryté testy na umělých datech, ale naostro neověřené (HWiNFO při vývoji neběželo) –
-  s ním i hlídání teploty a příkonu procesoru, disků a desky. Neověřený je i `scripts\setup_hwinfo.ps1`
-  (vyzkoušen jen `-DryRun`; názvy voleb v HWiNFO64.INI jsou pro verzi 8.34 neověřené).
+- Limity pro vedlejší čidla disků (řadič SSD bývá o 20–30 °C teplejší než hlavní čidlo) – zatím se hlídá jen
+  hlavní teplota každého disku.
 - Hlídání grafiky AMD na pozadí (teplota a příkon přes HWiNFO, VRAM přes čítače Windows).
 - Upozornění na telefon (např. přes Jarvise), když u PC nikdo není.
 - Teplota grafik AMD/Intel (čítače Windows ji nemají) – přijde přes HWiNFO.

@@ -58,7 +58,8 @@ class Sampler:
                 out["hwinfo"] = True
                 out["cpu"]["temp_c"] = hw["cpu_temp_c"]
                 out["cpu"]["power_w"] = hw["cpu_power_w"]
-                out["temps"] = hw["temps"]
+                direct = any(g.get("hotspot_c") is not None or g.get("extra_temps") for g in out.get("gpus") or [])
+                out["temps"] = [t for t in hw["temps"] if not (direct and t.get("kind") == "gpu")]
 
     def sample_light(self) -> dict[str, Any]:
         """The cheap subset the health watch needs while the overlay is hidden."""

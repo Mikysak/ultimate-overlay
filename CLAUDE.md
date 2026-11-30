@@ -27,15 +27,24 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   snímačů (`Controller._on_sample`) pro plné i lehké vzorky (`partial=True` = neodstraňovat, co lehký vzorek neměří).
 - `banner.py` + `ui/banner.html` – okno upozornění: druhé okno pywebview, které nebere fokus a propouští kliknutí
   (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED`), zobrazované přes Win32, ne přes `window.show()`.
+- `placement.py` + `screen.py` – poloha panelu. Geometrie (pracovní plocha, velikost, poloha) se počítá při **každém**
+  `Controller.show()` a při každém zobrazení upozornění, ne jednou při startu – rozlišení a monitory se za běhu mění.
+  Uložená poloha po přetažení (za `<header class="pywebview-drag-region">`, dvojklik ji maže) je v `state.json` v kořeni
+  (git-ignorováno); ukládá se při `hide()`/`quit()` porovnáním `GetWindowRect` s polohou, kam panel dal `show()`.
+  `choose_position` ji použije jen když je lišta na virtuální ploše vidět, jinak přichytí ke kraji. Umístění a změna
+  velikosti jdou jedním `SetWindowPos` ve fyzických pixelech před `window.show()` (pywebview `move` násobí DPI znovu).
 - `ui/index.html` – celé UI v jednom souboru, bez CDN. Každou sekundu volá `api.snapshot()` (vrací jen připravená data,
   nic neměří). Data vkládej přes `textContent`, ne `innerHTML` (názvy skladeb jsou cizí text).
 - `media.py` – SMTC přes `winrt` (vlastní asyncio smyčka ve vlákně), hlasitost přes `pycaw` (COM: `CoInitialize`
   v každém volajícím vlákně). Záložní cesta = multimediální klávesa.
 - `sensors/gpu.py` – čítače výkonu Windows (`GPU Engine`, `GPU Adapter Memory`; fungují pro všechny výrobce) spojené
   podle LUID se jmény z registru `HKLM\SOFTWARE\Microsoft\DirectX`; NVIDIA navíc NVML (teplota, příkon, větrák).
-- `sensors/nvapi.py` – hotspot a další čidla NVIDIA neveřejným voláním NVAPI (`0x65FE3AAD`; jen pro jednu kartu).
-  Význam slotů na RTX 5070 je odvozený z chování při krátké zátěži, ne z dokumentace – netvrď o něm víc.
+- `sensors/nvapi.py` – další čidla NVIDIA neveřejným voláním NVAPI (`0x65FE3AAD`; jen pro jednu kartu). Sloty na
+  RTX 5070 ověřeny 30. 11. 2026 proti HWiNFO: 1 = jádro, 2 = paměti, hotspot řada 50 nezveřejňuje.
 - `sensors/hwinfo.py` – teplota CPU ze sdílené paměti HWiNFO (`OpenFileMapping`, ne `mmap` – ten v `Global\` nemá právo).
+  Ověřeno naostro s HWiNFO 8.34: podpis v paměti je `HWiS`; páruj podle PŮVODNÍCH popisků (anglické, offset 12) –
+  „uživatelské“ popisky (offset 140) HWiNFO překládá do češtiny. HWiNFO má v manifestu `uiAccess`, proto ho úloha
+  spouští přes `rundll32 shell32.dll,ShellExec_RunDLL` (přímý start z Plánovače končí 0x800702E4).
   HWiNFO chce práva správce (UAC je zapnuté): overlay ho spouští jen přes naplánovanou úlohu z
   `scripts\setup_hwinfo.ps1` (`ensure_running`), nikdy přímo – přímý start by vyvolal dotaz správce. Úloha musí
   mířit na EXE v Program Files (jinak by šlo o díru pro povýšení práv). 12hodinový limit sdílení neobcházet.

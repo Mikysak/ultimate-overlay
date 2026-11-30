@@ -8,6 +8,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .screen import work_area
+
 log = logging.getLogger(__name__)
 
 TITLE = "Ultimate Overlay – upozornění"
@@ -49,7 +51,6 @@ class Banner:  # pragma: no cover - GUI
         self._lock = threading.Lock()
 
     def create(self, webview: Any, area: tuple[int, int, int, int]) -> None:
-        self._area = area
         x, y = banner_position(area, WIDTH)
         self.window = webview.create_window(
             TITLE, url=UI_FILE.as_uri(), width=WIDTH, height=banner_height(1), x=x, y=y, frameless=True,
@@ -96,7 +97,7 @@ class Banner:  # pragma: no cover - GUI
                 except Exception:  # noqa: BLE001
                     scale = 1.0
                 w, h = round(WIDTH * scale), round(payload["height"] * scale)
-                x, y = banner_position(self._area, w)
+                x, y = banner_position(work_area(), w)  # the screen as it is now, not at startup
                 # HWND_TOPMOST (as a pointer: a bare -1 would be passed as a 32-bit int); SWP_NOACTIVATE.
                 # Not SWP_SHOWWINDOW: it skips WM_SHOWWINDOW, WinForms then thinks the form is hidden and the
                 # WebView paints nothing.
