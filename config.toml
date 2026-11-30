@@ -1,0 +1,33 @@
+# Ultimate Overlay – nastavení. Tajné věci (adresy webhooků) patří do config.local.toml, který není v gitu.
+
+[hotkeys]
+toggle = "ctrl+alt+o"   # zobrazit / skrýt overlay
+play_pause = ""          # volitelné globální zkratky, fungují i při skrytém overlayi (např. "ctrl+alt+p")
+next_track = ""
+prev_track = ""
+
+[window]
+width = 460
+side = "right"           # "right" | "left"
+margin = 12
+start_visible = false
+
+[sensors]
+interval_ms = 1000       # jak často se měří, když je overlay vidět (skrytý neměří nic)
+hwinfo = true            # teplota procesoru z HWiNFO (Shared Memory Support), když běží
+top_processes = 4        # 0 = nezobrazovat nejvytíženější programy
+
+[discord]
+mute_keys = ""           # tvoje globální zkratka z Discordu (Nastavení -> Klávesové zkratky), např. "ctrl+shift+m"
+deafen_keys = ""
+quick_switcher_keys = "ctrl+k"
+quick_messages = ["brb", "gg", "jdu hrát, kdo se přidá?"]
+username = ""
+
+# [discord.webhooks] patří do config.local.toml:
+#   [discord.webhooks]
+#   general = "https://discord.com/api/webhooks/…"
+
+[jarvis]
+enabled = true           # ukázat stav hlasového agenta, když běží
+url = "http://127.0.0.1:8765"

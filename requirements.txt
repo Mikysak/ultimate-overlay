@@ -1,0 +1,13 @@
+pywebview>=6.2
+psutil>=7.0
+nvidia-ml-py>=13.0
+pycaw>=20240210
+pywin32>=306
+tomli>=2.0
+winrt-runtime>=3.2
+winrt-Windows.Foundation>=3.2
+winrt-Windows.Foundation.Collections>=3.2
+winrt-Windows.Media>=3.2
+winrt-Windows.Media.Control>=3.2
+winrt-Windows.Storage.Streams>=3.2
+pytest>=8.0

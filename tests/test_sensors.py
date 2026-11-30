@@ -1,0 +1,114 @@
+"""Sensor logic with synthetic data: GPU counter aggregation, HWiNFO shared-memory parsing, rates."""
+import struct
+
+import pytest
+
+from ultimate_overlay.sensors import gpu, hwinfo
+from ultimate_overlay.sensors.system import rate
+
+RTX, IGPU = 0x153E8, 0x16995
+
+
+def test_luid_of():
+    assert gpu.luid_of("pid_10192_luid_0x00000000_0x000153E8_phys_0_eng_0_engtype_3D") == RTX
+    assert gpu.luid_of("luid_0x00000001_0x00000002_phys_0") == (1 << 32) | 2
+    assert gpu.luid_of("nonsense") is None
+
+
+def test_utilization_is_the_busiest_engine_summed_over_processes():
+    samples = {
+        "pid_1_luid_0x00000000_0x000153E8_phys_0_eng_0_engtype_3D": 30.0,
+        "pid_2_luid_0x00000000_0x000153E8_phys_0_eng_0_engtype_3D": 25.0,   # same engine, another process
+        "pid_1_luid_0x00000000_0x000153E8_phys_0_eng_5_engtype_VideoDecode": 40.0,
+        "pid_3_luid_0x00000000_0x00016995_phys_0_eng_0_engtype_3D": 3.0,
+        "pid_4_luid_0x00000000_0x000153E8_phys_0_eng_1_engtype_Compute": 80.0,
+        "pid_5_luid_0x00000000_0x000153E8_phys_0_eng_1_engtype_Compute": 80.0,  # 160 -> capped
+    }
+    assert gpu.aggregate_utilization(samples) == {RTX: 100.0, IGPU: 3.0}
+    del samples["pid_4_luid_0x00000000_0x000153E8_phys_0_eng_1_engtype_Compute"]
+    del samples["pid_5_luid_0x00000000_0x000153E8_phys_0_eng_1_engtype_Compute"]
+    assert gpu.aggregate_utilization(samples)[RTX] == 55.0
+
+
+def test_memory_and_merge_prefer_nvml_for_nvidia_and_keep_amd_from_counters():
+    mem = gpu.aggregate_memory({"luid_0x00000000_0x000153E8_phys_0": 10 * 2**30,
+                                "luid_0x00000000_0x00016995_phys_0": 72 * 2**20})
+    adapters = {RTX: {"name": "NVIDIA GeForce RTX 5070", "vendor": gpu.VENDOR_NVIDIA, "total_mb": 11943},
+                IGPU: {"name": "AMD Radeon(TM) Graphics", "vendor": gpu.VENDOR_AMD, "total_mb": 486}}
+    nv = [{"name": "NVIDIA GeForce RTX 5070", "percent": 42.0, "mem_used_mb": 10300, "mem_total_mb": 12227,
+           "temp_c": 61, "power_w": 180, "fan_percent": 35}]
+    rows = gpu.merge(adapters, {RTX: 40.0, IGPU: 3.0}, mem, nv)
+    assert [r["name"] for r in rows] == ["NVIDIA GeForce RTX 5070", "AMD Radeon(TM) Graphics"]
+    assert rows[0]["percent"] == 42.0 and rows[0]["temp_c"] == 61 and rows[0]["mem_total_mb"] == 12227
+    assert rows[1] == {"name": "AMD Radeon(TM) Graphics", "vendor": "AMD", "percent": 3.0, "mem_used_mb": 72,
+                       "mem_total_mb": 486, "temp_c": None, "power_w": None, "fan_percent": None}
+
+
+def test_merge_without_nvml_and_with_an_unlisted_nvidia_card():
+    adapters = {7: {"name": "AMD Radeon RX 7800 XT", "vendor": gpu.VENDOR_AMD, "total_mb": 16000}}
+    rows = gpu.merge(adapters, {7: 77.0}, {7: 8 * 2**30}, [])
+    assert rows[0]["percent"] == 77.0 and rows[0]["mem_used_mb"] == 8192 and rows[0]["temp_c"] is None
+    rows = gpu.merge({}, {}, {}, [{"name": "NVIDIA X", "percent": 1.0}])
+    assert rows == [{"vendor": "NVIDIA", "name": "NVIDIA X", "percent": 1.0}]
+
+
+# --- HWiNFO ----------------------------------------------------------------------------------------
+
+def _name(text: str, size: int = 128) -> bytes:
+    return text.encode("latin-1").ljust(size, b"\0")
+
+
+def build_shared_memory(sensors: list[str], readings: list[tuple], signature: bytes = b"SiWH") -> bytes:
+    """Same layout HWiNFO publishes; `readings` = (type, sensor index, label, unit, value)."""
+    s_size, r_size = 264, 316
+    s_off = 44
+    r_off = s_off + s_size * len(sensors)
+    head = hwinfo.HEADER.pack(signature, 2, 1, 0, s_off, s_size, len(sensors), r_off, r_size, len(readings))
+    body = b"".join(struct.pack("<II", i, 0) + _name(n) + _name("") for i, n in enumerate(sensors))
+    for rtype, sidx, label, unit, value in readings:
+        body += (struct.pack("<III", rtype, sidx, 0) + _name(label) + _name("") + _name(unit, 16)
+                 + struct.pack("<dddd", value, value, value, value))
+    return head + body
+
+
+def test_hwinfo_parse_and_summary():
+    buf = build_shared_memory(
+        ["CPU [#0]: AMD Ryzen 5 7600X: Enhanced", "S.M.A.R.T.: Samsung SSD 990 PRO 2TB", "GIGABYTE B650 (ITE IT8689E)"],
+        [(hwinfo.TYPE_TEMP, 0, "CPU (Tctl/Tdie)", "°C", 58.4),
+         (hwinfo.TYPE_TEMP, 0, "CPU Die (average)", "°C", 55.0),
+         (hwinfo.TYPE_POWER, 0, "CPU Package Power", "W", 41.7),
+         (hwinfo.TYPE_TEMP, 1, "Drive Temperature", "°C", 44.0),
+         (hwinfo.TYPE_TEMP, 2, "Motherboard", "°C", 36.0),
+         (hwinfo.TYPE_FAN, 2, "CPU", "RPM", 900.0),
+         (hwinfo.TYPE_TEMP, 2, "Temperature 5", "°C", 200.0)])
+    readings = hwinfo.parse(buf)
+    assert len(readings) == 7 and readings[0]["sensor"].startswith("CPU [#0]")
+    assert readings[0]["unit"] == "°C" and readings[0]["value"] == pytest.approx(58.4)
+    out = hwinfo.summarize(readings)
+    assert out["cpu_temp_c"] == 58.4 and out["cpu_power_w"] == 42
+    assert out["temps"] == [{"name": "Samsung SSD 990 PRO 2TB", "temp_c": 44}, {"name": "Motherboard", "temp_c": 36}]
+
+
+def test_hwinfo_cpu_temp_fallbacks_and_missing():
+    buf = build_shared_memory(["CPU [#0]: Intel Core"], [(hwinfo.TYPE_TEMP, 0, "CPU Package", "°C", 71.0)])
+    assert hwinfo.summarize(hwinfo.parse(buf))["cpu_temp_c"] == 71.0
+    buf = build_shared_memory(["GPU"], [(hwinfo.TYPE_TEMP, 0, "GPU Temperature", "°C", 60.0)])
+    assert hwinfo.summarize(hwinfo.parse(buf))["cpu_temp_c"] is None
+
+
+def test_hwinfo_rejects_dead_or_truncated_memory():
+    with pytest.raises(ValueError):
+        hwinfo.parse(build_shared_memory(["x"], [], signature=b"DAED"))
+    with pytest.raises(ValueError):
+        hwinfo.parse(b"\0" * 10)
+    good = build_shared_memory(["CPU"], [(hwinfo.TYPE_TEMP, 0, "CPU (Tctl/Tdie)", "°C", 50.0)] * 3)
+    assert len(hwinfo.parse(good[:-400])) == 1  # a short buffer yields what fits, never an exception
+
+
+# --- rates -----------------------------------------------------------------------------------------
+
+def test_rate():
+    assert rate(None, 1000, 1.0) == 0.0
+    assert rate(1000, 3000, 2.0) == 1000.0
+    assert rate(5000, 100, 1.0) == 0.0  # counter reset
+    assert rate(1, 2, 0.0) == 0.0
