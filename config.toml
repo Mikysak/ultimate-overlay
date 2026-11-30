@@ -13,9 +13,33 @@ margin = 12
 start_visible = false
 
 [sensors]
-interval_ms = 1000       # jak často se měří, když je overlay vidět (skrytý neměří nic)
+interval_ms = 1000       # jak často se měří, když je overlay vidět (skrytý jen hlídá, viz [alerts])
 hwinfo = true            # teplota procesoru z HWiNFO (Shared Memory Support), když běží
 top_processes = 4        # 0 = nezobrazovat nejvytíženější programy
+
+[alerts]                 # hlídání hardwaru; limit 0 = danou věc nehlídat
+enabled = true
+interval_s = 5           # jak často se kontroluje, když je overlay skrytý (lehké měření, ~1 ms)
+sustain_s = 10           # jak dlouho musí hodnota limit překračovat, než přijde upozornění
+repeat_min = 10          # připomenout znovu, dokud problém trvá (0 = jen jednou)
+banner_s = 8             # jak dlouho upozornění zůstane na obrazovce (0 = bez okna, jen karta v panelu)
+sound = true             # zvuk Windows při upozornění
+cpu_temp_warn = 88       # °C; teplotu a příkon procesoru dodává HWiNFO
+cpu_temp_crit = 95
+cpu_power_w = 150        # W
+cpu_idle_temp = 75       # °C při zátěži pod 20 % = podezření na chlazení
+gpu_temp_warn = 83       # °C
+gpu_temp_crit = 0        # 0 = teplota, při které karta sama zpomaluje (RTX 5070: 87 °C)
+gpu_power_w = 0          # 0 = limit příkonu karty + 10 % (RTX 5070: 275 W)
+gpu_idle_temp = 70       # °C při zátěži pod 15 %
+fan_stop_temp = 70       # větrák grafiky stojí nad touto teplotou
+ram_warn = 95            # % zaplnění
+ram_crit = 98
+vram_warn = 96           # % zaplnění
+drive_temp_warn = 65     # °C; disky a deska jen s HWiNFO
+drive_temp_crit = 75
+board_temp_warn = 90
+board_temp_crit = 105
 
 [discord]
 mute_keys = ""           # tvoje globální zkratka z Discordu (Nastavení -> Klávesové zkratky), např. "ctrl+shift+m"

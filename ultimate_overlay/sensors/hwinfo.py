@@ -82,7 +82,8 @@ def summarize(readings: list[dict]) -> dict[str, Any]:
                 and (sensor, low) not in seen and len(out["temps"]) < 6:
             seen.add((sensor, low))
             name = r["sensor"].split(":")[-1].strip() if low.startswith("drive") else r["label"]
-            out["temps"].append({"name": name[:26], "temp_c": round(r["value"])})
+            out["temps"].append({"name": name[:26], "temp_c": round(r["value"]),
+                                 "kind": "drive" if low.startswith("drive") else "board"})
     return out
 
 

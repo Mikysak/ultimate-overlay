@@ -1,21 +1,27 @@
-"""Hardware sensors. `Sampler` runs on its own thread and only works while somebody is looking."""
+"""Hardware sensors. `Sampler` runs on its own thread: full samples while the overlay is visible, and (when the
+health watch is on) a light sample every few seconds while it is hidden."""
 from __future__ import annotations
 
 import logging
 import threading
 import time
 from collections import deque
-from typing import Any
+from typing import Any, Callable
 
 log = logging.getLogger(__name__)
 
 
 class Sampler:
-    """Samples every `interval_ms` while `active` is set; `latest()` is instant. History feeds the sparklines."""
+    """Samples every `interval_ms` while `active` is set; `latest()` is instant. History feeds the sparklines.
+    With `watch_interval_s` > 0 a light sample (no performance counters, no process list) is taken at that period
+    while inactive. `on_sample(data)` is called on the sampler thread after every sample of either kind."""
 
     def __init__(self, interval_ms: int = 1000, top_processes: int = 4, use_hwinfo: bool = True,
-                 history: int = 60) -> None:
+                 history: int = 60, watch_interval_s: float = 0.0,
+                 on_sample: Callable[[dict[str, Any]], None] | None = None) -> None:
         self.interval = max(0.25, interval_ms / 1000.0)
+        self.watch_interval = max(0.0, float(watch_interval_s))
+        self.on_sample = on_sample
         self.top_processes = top_processes
         self.use_hwinfo = use_hwinfo
         self.active = threading.Event()
@@ -34,20 +40,15 @@ class Sampler:
         self._stop.set()
         self.active.set()
 
-    def sample_once(self) -> dict[str, Any]:
-        """One full sample (also used by `--sample`)."""
+    def _ensure(self) -> None:
         if self._system is None:
             from .gpu import GpuSensors
             from .system import SystemSensors
 
             self._system = SystemSensors(self.top_processes)
             self._gpu = GpuSensors()
-        out = self._system.sample()
-        try:
-            out["gpus"] = self._gpu.sample()
-        except Exception:  # noqa: BLE001
-            log.debug("GPU snímače selhaly", exc_info=True)
-            out["gpus"] = []
+
+    def _add_hwinfo(self, out: dict[str, Any]) -> None:
         out["hwinfo"] = False
         if self.use_hwinfo:
             from . import hwinfo
@@ -58,6 +59,30 @@ class Sampler:
                 out["cpu"]["temp_c"] = hw["cpu_temp_c"]
                 out["cpu"]["power_w"] = hw["cpu_power_w"]
                 out["temps"] = hw["temps"]
+
+    def sample_light(self) -> dict[str, Any]:
+        """The cheap subset the health watch needs while the overlay is hidden."""
+        self._ensure()
+        out = self._system.sample_light()
+        try:
+            out["gpus"] = self._gpu.sample_light()
+        except Exception:  # noqa: BLE001
+            log.debug("GPU snímače selhaly", exc_info=True)
+            out["gpus"] = []
+        self._add_hwinfo(out)
+        out["light"] = True
+        return out
+
+    def sample_once(self) -> dict[str, Any]:
+        """One full sample (also used by `--sample`)."""
+        self._ensure()
+        out = self._system.sample()
+        try:
+            out["gpus"] = self._gpu.sample()
+        except Exception:  # noqa: BLE001
+            log.debug("GPU snímače selhaly", exc_info=True)
+            out["gpus"] = []
+        self._add_hwinfo(out)
         self._hist["cpu"].append(out["cpu"]["percent"])
         self._hist["ram"].append(out["ram"]["percent"])
         main = max((g for g in out["gpus"] if g.get("percent") is not None),
@@ -68,17 +93,29 @@ class Sampler:
 
     def _run(self) -> None:
         while not self._stop.is_set():
-            self.active.wait()
-            if self._stop.is_set():
-                break
+            if not self.active.is_set():
+                if self.watch_interval <= 0:
+                    self.active.wait()
+                    continue
+                try:
+                    self._notify(self.sample_light())
+                except Exception:  # noqa: BLE001
+                    log.exception("Hlídání hardwaru selhalo")
+                self.active.wait(self.watch_interval)  # showing the overlay wakes it at once
+                continue
             t0 = time.monotonic()
             try:
                 data = self.sample_once()
                 with self._lock:
                     self._latest = data
+                self._notify(data)
             except Exception:  # noqa: BLE001
                 log.exception("Vzorkování snímačů selhalo")
             self._stop.wait(max(0.05, self.interval - (time.monotonic() - t0)))
+
+    def _notify(self, data: dict[str, Any]) -> None:
+        if self.on_sample is not None:
+            self.on_sample(data)
 
     def latest(self) -> dict[str, Any]:
         with self._lock:

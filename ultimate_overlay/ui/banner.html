@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ultimate Overlay – upozornění</title>
+<style>
+/* Sizes must match banner.py (HEAD_PX 26, LINE_PX 22, PAD_PX 22). Windows rounds the window's corners. */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#14161c;color:#e8ecf3;overflow:hidden;user-select:none;
+  font:13px/22px "Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+#box{height:100%;padding:10px 14px;border:1px solid #f2c14e;border-left-width:4px;border-radius:8px}
+#box.crit{border-color:#ff6b6b;background:#1d1214}
+#head{height:26px;line-height:24px;font-size:14px;font-weight:600;color:#f2c14e;white-space:nowrap;overflow:hidden}
+#box.crit #head{color:#ff6b6b}
+.line{height:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.line::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#f2c14e;margin-right:8px}
+.line.crit::before{background:#ff6b6b}
+</style>
+</head>
+<body>
+<div id="box"><div id="head"></div><div id="lines"></div></div>
+<script>
+"use strict";
+function render(d) {
+  document.getElementById("box").className = d.level === "crit" ? "crit" : "";
+  document.getElementById("head").textContent = "⚠ " + d.title;
+  var box = document.getElementById("lines");
+  box.textContent = "";
+  d.lines.forEach(function (l) {
+    var e = document.createElement("div");
+    e.className = "line" + (l.level === "crit" ? " crit" : "");
+    e.textContent = l.text;
+    box.appendChild(e);
+  });
+}
+</script>
+</body>
+</html>

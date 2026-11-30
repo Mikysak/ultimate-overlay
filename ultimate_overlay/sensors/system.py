@@ -43,6 +43,14 @@ class SystemSensors:
             m["ram_mb"] += r["ram_mb"]
         return sorted(merged.values(), key=lambda r: (r["cpu"], r["ram_mb"]), reverse=True)[: self.top_n]
 
+    def sample_light(self) -> dict[str, Any]:
+        """CPU load and memory only – for the background health watch (rates and the process list stay as they are)."""
+        cores = self._ps.cpu_percent(percpu=True)
+        vm = self._ps.virtual_memory()
+        return {"cpu": {"percent": round(sum(cores) / max(1, len(cores)), 1), "temp_c": None},
+                "ram": {"percent": round(vm.percent, 1), "used_gb": round((vm.total - vm.available) / 2**30, 1),
+                        "total_gb": round(vm.total / 2**30, 1)}}
+
     def sample(self) -> dict[str, Any]:
         ps = self._ps
         now = time.monotonic()

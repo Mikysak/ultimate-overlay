@@ -26,10 +26,37 @@ class WindowConfig:
 
 @dataclass
 class SensorsConfig:
-    interval_ms: int = 1000  # sampling period while the overlay is visible (nothing is sampled when hidden)
+    interval_ms: int = 1000  # sampling period while the overlay is visible (hidden: see AlertsConfig.interval_s)
     hwinfo: bool = True  # read CPU temperature etc. from HWiNFO's shared memory when it is running
     top_processes: int = 4  # 0 = do not list processes
     history: int = 60  # points kept for the sparklines
+
+
+@dataclass
+class AlertsConfig:
+    """Hardware health watch. Every limit: 0 = that check is off."""
+    enabled: bool = True
+    interval_s: float = 5.0  # how often the hardware is checked while the overlay is hidden
+    sustain_s: float = 10.0  # a value must stay over its limit this long before the alert is raised
+    repeat_min: float = 10.0  # remind again while the problem lasts (0 = tell me only once)
+    banner_s: float = 8.0  # how long the notification stays on screen (0 = no banner)
+    sound: bool = True
+    cpu_temp_warn: float = 88.0
+    cpu_temp_crit: float = 95.0
+    cpu_power_w: float = 150.0
+    cpu_idle_temp: float = 75.0  # this hot while the CPU is under 20 % load = cooling problem
+    gpu_temp_warn: float = 83.0
+    gpu_temp_crit: float = 0.0  # 0 = the card's own slowdown temperature (else 90)
+    gpu_power_w: float = 0.0  # 0 = the card's power limit + 10 %
+    gpu_idle_temp: float = 70.0
+    fan_stop_temp: float = 70.0  # GPU fan at 0 % above this temperature
+    ram_warn: float = 95.0
+    ram_crit: float = 98.0
+    vram_warn: float = 96.0
+    drive_temp_warn: float = 65.0
+    drive_temp_crit: float = 75.0
+    board_temp_warn: float = 90.0
+    board_temp_crit: float = 105.0
 
 
 @dataclass
@@ -55,6 +82,7 @@ class Config:
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
     window: WindowConfig = field(default_factory=WindowConfig)
     sensors: SensorsConfig = field(default_factory=SensorsConfig)
+    alerts: AlertsConfig = field(default_factory=AlertsConfig)
     discord: DiscordConfig = field(default_factory=DiscordConfig)
     jarvis: JarvisConfig = field(default_factory=JarvisConfig)
 
@@ -91,4 +119,11 @@ def load(path: str | Path | None = None, local: str | Path | None = None) -> Con
     if cfg.window.side not in ("right", "left"):
         raise ValueError("window.side musí být 'right' nebo 'left'")
     cfg.sensors.interval_ms = max(250, int(cfg.sensors.interval_ms))
+    a = cfg.alerts
+    for f in fields(a):
+        if f.name not in ("enabled", "sound"):
+            value = getattr(a, f.name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+                raise ValueError(f"alerts.{f.name} musí být nezáporné číslo")
+    a.interval_s = max(2.0, float(a.interval_s))
     return cfg

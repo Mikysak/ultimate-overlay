@@ -38,6 +38,13 @@ def main(argv: list[str] | None = None) -> int:
         if out["media"].get("thumb"):
             out["media"]["thumb"] = f"<{len(out['media']['thumb'])} znaků>"
         out["sensors"].pop("history", None)
+        if cfg.alerts.enabled:  # what the health watch would say about this sample (without the debounce)
+            from . import health
+
+            checks, missing = health.collect(out["sensors"], cfg.alerts)
+            out["health"] = {"missing": missing, "checks": [
+                {"key": c.key, "level": health.LEVEL_NAMES[health.level_of(c)], "value": c.value, "unit": c.unit,
+                 "warn": c.warn, "crit": c.crit} for c in checks]}
         sys.stdout.reconfigure(encoding="utf-8")
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0

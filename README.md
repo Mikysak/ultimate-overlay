@@ -1,12 +1,15 @@
 # Ultimate Overlay
 
 Panel na klávesovou zkratku (výchozí **Ctrl+Alt+O**) pro Windows 11: ovládání přehrávání, výkon a teploty PC
-a rychlé akce pro Discord. Když je skrytý, nic neměří – při hraní nestojí žádný výkon.
+a rychlé akce pro Discord. Na pozadí navíc **hlídá stav hardwaru** a upozorní, když je něco v nepořádku
+(teplota, příkon, zaplněná paměť). Skrytý overlay jen jednou za 5 s přečte pár hodnot (asi 1 ms práce) – při hraní
+nestojí žádný znatelný výkon.
 
 ## Co umí
 
 | Karta | Co dělá | Odkud bere data |
 |---|---|---|
+| **Stav hardwaru** | co je právě v nepořádku, co se hlídá a poslední události; tlačítko na zkušební upozornění | vyhodnocení stejných snímačů (viz „Hlídání hardwaru“) |
 | **Přehrávání** | co hraje (název, autor, obal, průběh), ⏮ ⏯ ⏭, hlasitost a ztlumení PC | systémové ovládání médií Windows – stejné, na které míří multimediální klávesy; funguje pro YouTube v prohlížeči, Spotify, VLC… |
 | **Procesor** | vytížení celkem i po vláknech, frekvence, RAM, graf poslední minuty, teplota a příkon | `psutil`; teplota a příkon z HWiNFO (viz níže) |
 | **Grafika** | pro každou kartu zátěž a VRAM; u NVIDIA i teplota, příkon a větrák | čítače výkonu Windows (NVIDIA, AMD i Intel) + NVML |
@@ -35,9 +38,40 @@ Log: `logs\overlay.log`. Běžet smí jen jedna instance.
   které fungují i při skrytém overlayi (např. pozastavit video ze hry).
 - `[window]` – šířka, strana obrazovky (`right`/`left`), okraj.
 - `[sensors]` – interval měření, počet programů v žebříčku, čtení z HWiNFO.
+- `[alerts]` – hlídání hardwaru: limity, jak často kontrolovat, zvuk, délka upozornění (viz níže).
 - `[discord]` – viz níže. `[jarvis]` – zobrazení stavu hlasového agenta.
 
 Neznámý klíč v konfiguraci je chyba při startu (překlep neprojde potichu).
+
+### Hlídání hardwaru
+
+Overlay průběžně vyhodnocuje snímače – když je vidět, každou sekundu, když je skrytý, každých 5 s (`interval_s`).
+Když hodnota překračuje limit déle než `sustain_s` (10 s, aby krátká špička nebyla poplach), přijde upozornění:
+
+- **okno nahoře uprostřed obrazovky** na 8 s – nebere fokus a propouští kliknutí, takže hře nepřekáží
+  (přes exkluzivní fullscreen vidět není, přes bezokrajové okno ano),
+- **zvuk** Windows (`sound = false` ho vypne),
+- **karta „Stav hardwaru“** v panelu, kde problém zůstává, dokud trvá, a zápis do `logs\overlay.log`.
+
+Dokud problém trvá, připomene se každých 10 minut (`repeat_min`, 0 = jen jednou). Upozornění zmizí, až hodnota
+klesne zřetelně pod limit a vydrží tam 15 s.
+
+| Co se hlídá | Výchozí limit | Zdroj |
+|---|---|---|
+| teplota grafiky | varování 83 °C, kritická = teplota, při které karta sama zpomaluje (RTX 5070: 87 °C) | NVML |
+| příkon grafiky | limit příkonu karty + 10 % (RTX 5070: 275 W) | NVML |
+| grafika snižuje výkon (teplota, napájení) | hned, jak to karta ohlásí | NVML |
+| větrák grafiky stojí | 0 % při 70 °C a víc | NVML |
+| VRAM | 96 % | NVML / čítače Windows |
+| RAM | varování 95 %, kritická 98 % | psutil |
+| teplota procesoru | varování 88 °C, kritická 95 °C | HWiNFO |
+| příkon procesoru | 150 W | HWiNFO |
+| teploty disků / desky | 65 / 75 °C, deska 90 / 105 °C | HWiNFO |
+| horko bez zátěže (podezření na chlazení) | procesor 75 °C pod 20 % zátěže, grafika 70 °C pod 15 %, déle než minutu | NVML, HWiNFO |
+
+Limit `0` v `[alerts]` danou kontrolu vypne, `enabled = false` vypne hlídání celé. Bez běžícího HWiNFO se hlídá jen
+grafika NVIDIA, RAM a VRAM – karta to v panelu říká („Nehlídám: teplota procesoru“). Na pozadí se z grafik čte jen
+NVIDIA (NVML); karta AMD se bez HWiNFO hlídá, jen když je panel vidět.
 
 ### Teplota procesoru
 
@@ -69,11 +103,15 @@ py -3.10 -m venv .venv
 ```
 
 Struktura: `ultimate_overlay/app.py` (okno, API pro stránku, řízení), `hotkeys.py`, `media.py`, `discord.py`,
-`sensors/` (`system.py`, `gpu.py`, `hwinfo.py`), `ui/index.html` (vše v jednom souboru, bez externích zdrojů).
+`sensors/` (`system.py`, `gpu.py`, `hwinfo.py`), `health.py` (vyhodnocení stavu), `banner.py` + `ui/banner.html`
+(okno upozornění), `ui/index.html` (panel v jednom souboru, bez externích zdrojů).
 
 ## Co zatím chybí
 
-- Čtení z HWiNFO je pokryté testy na umělých datech, ale naostro neověřené (HWiNFO při vývoji neběželo).
+- Čtení z HWiNFO je pokryté testy na umělých datech, ale naostro neověřené (HWiNFO při vývoji neběželo) –
+  s ním i hlídání teploty a příkonu procesoru, disků a desky.
+- Hlídání grafiky AMD na pozadí (teplota a příkon přes HWiNFO, VRAM přes čítače Windows).
+- Upozornění na telefon (např. přes Jarvise), když u PC nikdo není.
 - Teplota grafik AMD/Intel (čítače Windows ji nemají) – přijde přes HWiNFO.
 - Přes hru v exkluzivním fullscreenu se okno nezobrazí (bezokrajové okno ano).
 - Trvale viditelný mini-ukazatel výkonu ve hře (FPS, teploty) – nápad na další verzi.

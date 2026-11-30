@@ -86,6 +86,15 @@ def read_adapters() -> dict[int, dict]:  # pragma: no cover - registry
     return out
 
 
+# NVML clock-throttle bits that mean trouble (a software power cap or an idle GPU is normal operation).
+THROTTLE_BITS = {0x08: "hardwarová ochrana", 0x20: "teplota (software)", 0x40: "teplota (hardware)",
+                 0x80: "napájení (power brake)"}
+
+
+def throttle_reasons(bits: int) -> list[str]:
+    return [text for bit, text in THROTTLE_BITS.items() if bits & bit]
+
+
 def merge(adapters: dict[int, dict], util: dict[int, float], mem: dict[int, int], nvidia: list[dict]) -> list[dict]:
     """One row per physical adapter. NVML rows replace the counter values for NVIDIA cards (matched by order)."""
     rows: list[dict] = []
@@ -110,6 +119,7 @@ class GpuSensors:
         self._pdh: Any = None
         self._nvml: Any = None
         self._nv_handles: list[Any] = []
+        self._nv_limits: list[dict] = []
         try:
             self._adapters = read_adapters()
         except Exception:  # noqa: BLE001
@@ -130,20 +140,46 @@ class GpuSensors:
             pynvml.nvmlInit()
             self._nvml = pynvml
             self._nv_handles = [pynvml.nvmlDeviceGetHandleByIndex(i) for i in range(pynvml.nvmlDeviceGetCount())]
+            self._nv_limits = [self._limits(h) for h in self._nv_handles]
         except Exception:  # noqa: BLE001 - no NVIDIA card / driver
             self._nvml = None
+
+    def _limits(self, h: Any) -> dict:
+        """What the card itself considers too much (read once): slowdown temperature and power limit."""
+        n, out = self._nvml, {"temp_limit_c": None, "power_limit_w": None}
+        for key, fn in (("temp_limit_c", lambda: n.nvmlDeviceGetTemperatureThreshold(
+                             h, n.NVML_TEMPERATURE_THRESHOLD_SLOWDOWN)),
+                        ("power_limit_w", lambda: round(n.nvmlDeviceGetEnforcedPowerLimit(h) / 1000.0))):
+            try:
+                out[key] = fn() or None
+            except Exception:  # noqa: BLE001 - not supported by this card
+                pass
+        return out
+
+    def _throttle(self, h: Any) -> list[str] | None:
+        """Why the card is slowing itself down right now ([] = it is not); None when it cannot tell."""
+        n = self._nvml
+        try:
+            bits = n.nvmlDeviceGetCurrentClocksThrottleReasons(h)
+        except Exception:  # noqa: BLE001
+            return None
+        return throttle_reasons(bits)
 
     def _nvidia(self) -> list[dict]:
         n, rows = self._nvml, []
         if n is None:
             return rows
-        for h in self._nv_handles:
+        for i, h in enumerate(self._nv_handles):
             try:
                 name = n.nvmlDeviceGetName(h)
                 u, m = n.nvmlDeviceGetUtilizationRates(h), n.nvmlDeviceGetMemoryInfo(h)
                 row = {"name": name.decode() if isinstance(name, bytes) else str(name), "percent": float(u.gpu),
                        "mem_used_mb": int(m.used // 2**20), "mem_total_mb": int(m.total // 2**20),
-                       "temp_c": None, "power_w": None, "fan_percent": None}
+                       "temp_c": None, "power_w": None, "fan_percent": None,
+                       **self._nv_limits[i]}
+                reasons = self._throttle(h)
+                if reasons is not None:
+                    row["throttle"] = reasons
                 for key, fn in (("temp_c", lambda: n.nvmlDeviceGetTemperature(h, n.NVML_TEMPERATURE_GPU)),
                                 ("power_w", lambda: round(n.nvmlDeviceGetPowerUsage(h) / 1000.0)),
                                 ("fan_percent", lambda: n.nvmlDeviceGetFanSpeed(h))):
@@ -155,6 +191,10 @@ class GpuSensors:
             except Exception:  # noqa: BLE001
                 log.debug("NVML čtení selhalo", exc_info=True)
         return rows
+
+    def sample_light(self) -> list[dict]:
+        """Vendor library only (no performance counters): what the background health watch needs."""
+        return [{"vendor": "NVIDIA", **row} for row in self._nvidia()]
 
     def sample(self) -> list[dict]:
         util: dict[int, float] = {}

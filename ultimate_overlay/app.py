@@ -1,4 +1,4 @@
-"""The overlay window (pywebview / WebView2), its JS API and the background state poller."""
+"""The overlay window (pywebview / WebView2), its JS API, the background state poller and the health watch."""
 from __future__ import annotations
 
 import json
@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 TITLE = "Ultimate Overlay"
 UI_FILE = Path(__file__).resolve().parent / "ui" / "index.html"
 MUTEX_NAME = "Local\\UltimateOverlaySingleInstance"
+OFFSCREEN = -20000  # where the panel is created: pywebview shows a transparent window while its page loads
 
 
 def work_area() -> tuple[int, int, int, int]:  # pragma: no cover - Windows only
@@ -104,11 +105,13 @@ class Api:
                 "discord": {"webhooks": list(d.webhooks), "quick": list(d.quick_messages),
                             "mute": bool(d.mute_keys.strip()), "deafen": bool(d.deafen_keys.strip())},
                 "jarvis": bool(self._cfg.jarvis.enabled),
+                "alerts": bool(self._cfg.alerts.enabled), "banner": self._ctl.banner is not None,
                 "hotkeys_failed": list(self._ctl.failed_hotkeys)}
 
     def snapshot(self) -> dict:
         out = self._poller.state()
         out["sensors"] = self._sampler.latest()
+        out["health"] = self._ctl.health_snapshot()
         out["time"] = time.strftime("%H:%M")
         out["date"] = time.strftime("%d. %m. %Y")
         return out
@@ -164,6 +167,10 @@ class Api:
         ok, message = discord.send_webhook(url, str(text), self._cfg.discord.username)
         return {"ok": ok, "message": message}
 
+    def alert_test(self) -> bool:
+        """Show a sample notification so the user knows what an alert looks like."""
+        return self._ctl.notify([{"level": "warn", "text": "Zkouška: takhle tě overlay upozorní na problém."}])
+
     def hide(self) -> None:
         self._ctl.hide()
 
@@ -175,23 +182,47 @@ class Controller:
     """Owns the window and decides when the background work runs."""
 
     def __init__(self, cfg: Config) -> None:
+        from .banner import Banner
+        from .health import HealthMonitor
         from .media import MediaController
         from .sensors import Sampler
 
         self.cfg = cfg
+        a = cfg.alerts
+        self.monitor = HealthMonitor(a.sustain_s, repeat_s=a.repeat_min * 60.0, on_event=_log_event) \
+            if a.enabled else None
+        self.banner = Banner(a.banner_s, a.sound) if a.enabled and a.banner_s > 0 else None
         self.visible = False
         self.failed_hotkeys: list[str] = []
         self.window: Any = None
+        self._pos = (0, 0)
         self.sampler = Sampler(cfg.sensors.interval_ms, cfg.sensors.top_processes, cfg.sensors.hwinfo,
-                               cfg.sensors.history)
+                               cfg.sensors.history, watch_interval_s=a.interval_s if a.enabled else 0.0,
+                               on_sample=self._on_sample if a.enabled else None)
         self.media = MediaController()
         self.poller = StatePoller(cfg, self.media, self.sampler.active)
         self.api = Api(cfg, self.sampler, self.media, self.poller, self)
+
+    def _on_sample(self, data: dict) -> None:
+        """Sampler thread: evaluate the health of every sample (full or light) and notify about new alerts."""
+        from . import health
+
+        checks, missing = health.collect(data, self.cfg.alerts)
+        events = self.monitor.update(checks, time.monotonic(), missing, partial=bool(data.get("light")))
+        if events:
+            self.notify(self.monitor.active() or events)
+
+    def notify(self, alerts: list[dict]) -> bool:
+        return self.banner.show(alerts) if self.banner is not None else False
+
+    def health_snapshot(self) -> dict | None:
+        return self.monitor.snapshot() if self.monitor is not None else None
 
     def show(self) -> None:  # pragma: no cover - GUI
         self.visible = True
         self.sampler.active.set()
         self.poller.kick.set()
+        self.window.move(*self._pos)
         self.window.show()
         _bring_to_front(TITLE)
         self._js("window.onShow && window.onShow()")
@@ -204,6 +235,8 @@ class Controller:
 
     def quit(self) -> None:  # pragma: no cover - GUI
         self.sampler.active.clear()
+        if self.banner is not None:
+            self.banner.destroy()
         if self.window is not None:
             self.window.destroy()  # ends webview.start(); run() then stops the hotkey thread
 
@@ -224,10 +257,15 @@ class Controller:
         import webview
 
         cfg = self.cfg
-        x, y, w, h = geometry(work_area(), cfg.window.width, cfg.window.side, cfg.window.margin)
+        area = work_area()
+        previous = _foreground_window()  # creating the (hidden) windows takes the focus: give it back afterwards
+        x, y, w, h = geometry(area, cfg.window.width, cfg.window.side, cfg.window.margin)
+        self._pos = (x, y)
         self.window = webview.create_window(
-            TITLE, url=UI_FILE.as_uri(), width=w, height=h, x=x, y=y, frameless=True, easy_drag=False,
+            TITLE, url=UI_FILE.as_uri(), width=w, height=h, x=OFFSCREEN, y=OFFSCREEN, frameless=True, easy_drag=False,
             on_top=True, transparent=True, resizable=False, hidden=True, js_api=self.api)
+        if self.banner is not None:
+            self.banner.create(webview, area)
         keys = {"toggle": cfg.hotkeys.toggle, "play_pause": cfg.hotkeys.play_pause,
                 "next_track": cfg.hotkeys.next_track, "prev_track": cfg.hotkeys.prev_track}
         hk = HotkeyThread(keys, self.on_hotkey)
@@ -241,12 +279,49 @@ class Controller:
         def started() -> None:
             if cfg.window.start_visible or "toggle" in hk.failed:
                 self.show()
+                return
+            # pywebview shows (and activates) a transparent window when its page starts loading, whatever
+            # `hidden` says: wait for the pages, then really hide it and give the focus back.
+            for w in (self.window, self.banner.window if self.banner is not None else None):
+                if w is not None:
+                    w.events.loaded.wait(10)
+            if not self.visible:
+                self.window.hide()
+                _restore_foreground(previous)
 
         try:
             webview.start(started)
         finally:
             hk.stop()
             self.sampler.stop()
+
+
+def _log_event(ev: dict) -> None:
+    if ev["kind"] == "cleared":
+        log.info("Hardware: %s", ev["text"])
+    else:
+        log.warning("Hardware (%s): %s", ev["level"], ev["text"])
+
+
+def _foreground_window() -> int:  # pragma: no cover - Windows only
+    try:
+        import ctypes
+
+        return int(ctypes.windll.user32.GetForegroundWindow() or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _restore_foreground(hwnd: int) -> None:  # pragma: no cover - Windows only
+    """Hand the focus back to the window that had it before the overlay started (e.g. a game)."""
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        if hwnd and user32.IsWindow(hwnd) and user32.GetForegroundWindow() != hwnd:
+            user32.SetForegroundWindow(hwnd)
+    except Exception:  # noqa: BLE001
+        log.debug("Vrácení fokusu selhalo", exc_info=True)
 
 
 def _bring_to_front(title: str) -> None:  # pragma: no cover - Windows only

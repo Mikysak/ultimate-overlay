@@ -86,7 +86,8 @@ def test_hwinfo_parse_and_summary():
     assert readings[0]["unit"] == "°C" and readings[0]["value"] == pytest.approx(58.4)
     out = hwinfo.summarize(readings)
     assert out["cpu_temp_c"] == 58.4 and out["cpu_power_w"] == 42
-    assert out["temps"] == [{"name": "Samsung SSD 990 PRO 2TB", "temp_c": 44}, {"name": "Motherboard", "temp_c": 36}]
+    assert out["temps"] == [{"name": "Samsung SSD 990 PRO 2TB", "temp_c": 44, "kind": "drive"},
+                            {"name": "Motherboard", "temp_c": 36, "kind": "board"}]
 
 
 def test_hwinfo_cpu_temp_fallbacks_and_missing():

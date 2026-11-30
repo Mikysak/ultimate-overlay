@@ -18,8 +18,15 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
 ## Architektura
 - `app.py` – `Controller` vlastní okno pywebview (WebView2; frameless, on-top, skryté do zkratky) a rozhoduje, kdy běží
   práce na pozadí. `Api` = metody volané ze stránky (`pywebview.api.*`); stav drží jen v atributech s podtržítkem,
-  protože pywebview prochází veřejné atributy. `StatePoller` (média, hlasitost, Discord, Jarvis) a `sensors.Sampler`
-  běží ve vlastních vláknech **jen když je overlay vidět** (`Sampler.active`) – skrytý overlay nesmí stát žádný výkon.
+  protože pywebview prochází veřejné atributy. `StatePoller` (média, hlasitost, Discord, Jarvis) běží **jen když je
+  overlay vidět**. `sensors.Sampler` měří naplno jen viditelný (`Sampler.active`); skrytý bere každých
+  `alerts.interval_s` jen `sample_light()` (psutil + NVML + HWiNFO, ~1 ms – bez čítačů PDH a bez seznamu procesů).
+  Skrytý overlay nesmí stát znatelný výkon: do lehkého vzorku nepřidávej nic drahého bez změření.
+- `health.py` – čistá logika: `collect(sample, cfg.alerts)` udělá z každého vzorku `Check`y, `HealthMonitor.update`
+  je vyhodnotí s prodlevou (`sustain_s`), hysterezí a připomínáním a vrátí události k oznámení. Volá se z vlákna
+  snímačů (`Controller._on_sample`) pro plné i lehké vzorky (`partial=True` = neodstraňovat, co lehký vzorek neměří).
+- `banner.py` + `ui/banner.html` – okno upozornění: druhé okno pywebview, které nebere fokus a propouští kliknutí
+  (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED`), zobrazované přes Win32, ne přes `window.show()`.
 - `ui/index.html` – celé UI v jednom souboru, bez CDN. Každou sekundu volá `api.snapshot()` (vrací jen připravená data,
   nic neměří). Data vkládej přes `textContent`, ne `innerHTML` (názvy skladeb jsou cizí text).
 - `media.py` – SMTC přes `winrt` (vlastní asyncio smyčka ve vlákně), hlasitost přes `pycaw` (COM: `CoInitialize`
@@ -30,11 +37,22 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
 - `hotkeys.py` – `RegisterHotKey` ve vlastním vlákně, `send_keys` pro zkratky Discordu.
 - `config.py` – dataclassy ← `config.toml` ← `config.local.toml` (mimo git); `_merge` odmítá neznámé klíče.
 
+## Pasti pywebview / Win32 (zjištěno naostro)
+- Průhledné okno pywebview samo zavolá `Show()` + `Activate()`, když začne načítat stránku – bez ohledu na
+  `hidden=True`. Proto se panel vytváří mimo obrazovku (`OFFSCREEN`), po načtení se skryje a fokus se vrátí
+  původnímu oknu; `show()` ho nejdřív přesune na místo.
+- Zobrazení okna přes `SetWindowPos(..., SWP_SHOWWINDOW)` neposílá `WM_SHOWWINDOW` → WinForms má okno za skryté
+  a WebView nic nevykreslí. Používej `ShowWindow`.
+- V `ctypes` předávej úchyty typovaně (`c_void_p(-1)` pro `HWND_TOPMOST`); holé `-1` je 32bitové a volání tiše selže.
+- Výchozí `min_size` okna je (200, 100) – nižší okno potřebuje vlastní `min_size`.
+
 ## Pravidla
 - Discord: žádné čtení/psaní přes token účtu (self-bot, proti pravidlům Discordu). Jen fokus okna, uživatelovy
   klávesové zkratky a webhooky; `discord.valid_webhook` nesmí pustit jinou adresu než discord.com.
 - Adresy webhooků jsou tajné: patří do `config.local.toml`, nikdy do `config.toml`, logu ani commitů.
 - Žádný ovladač v jádře ani spouštění jako správce kvůli snímačům.
+- Upozornění nesmí hráči překážet: žádné braní fokusu, žádné zachytávání kliknutí, žádné okno, které se nedá
+  vypnout v `[alerts]`. Výchozí limity nesmí hlásit běžný provoz tohoto PC (RAM bývá kolem 90 %, VRAM kolem 93 %).
 - Okno testuj naostro krátce; uživatel na PC hraje. Simulované klávesy (`send_keys`) jdou do aktivního okna –
   před odesláním do Discordu ověř, že je v popředí.
 - Na stejném PC běží hlasový agent Jarvis (`F:\Projekt OneForEverything`, port 8765); overlay čte jen jeho `/api/status`.

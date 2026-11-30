@@ -69,6 +69,20 @@ td.n{text-align:right;color:var(--muted);white-space:nowrap;padding-left:14px;wi
 td.p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0;width:100%}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
 .split div{display:flex;justify-content:space-between}
+/* health */
+#health.warn{border-color:rgba(242,193,78,.55)}#health.crit{border-color:rgba(255,107,107,.7);background:rgba(255,107,107,.08)}
+#hstate{display:flex;align-items:center;gap:8px;font-weight:600}
+.hdot{width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none}
+.hdot.warn{background:var(--warn)}.hdot.crit{background:var(--hot)}
+.hline{display:flex;align-items:baseline;gap:8px;margin-top:5px}
+.hline .hdot{position:relative;top:-1px}
+.hline span.t{flex:1;min-width:0}
+.hline span.w{color:var(--muted);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#hnote{margin-top:6px}
+#hevents{margin-top:7px;padding-top:6px;border-top:1px solid var(--line)}
+#hevents div{display:flex;gap:8px;color:var(--muted);font-size:12px}
+#hevents div span:first-child{font-variant-numeric:tabular-nums;flex:none}
+#htest{padding:1px 8px;font-size:11px;border-radius:999px}
 /* discord */
 .btns{display:flex;gap:6px;flex-wrap:wrap}
 #dsend{display:flex;gap:6px;margin-top:8px}
@@ -95,6 +109,14 @@ kbd{background:var(--bar);border-radius:5px;padding:1px 6px;font:inherit;color:v
   </header>
   <div id="warn" hidden></div>
   <main>
+    <section class="card" id="health" hidden>
+      <h2>Stav hardwaru <span class="right"><button id="htest" title="Ukáže zkušební upozornění">Vyzkoušet upozornění</button></span></h2>
+      <div id="hstate"><span class="hdot" id="hdot"></span><span id="htext">Vše v pořádku</span></div>
+      <div id="hactive"></div>
+      <div id="hnote" class="muted small"></div>
+      <div id="hevents" hidden></div>
+    </section>
+
     <section class="card">
       <h2>Přehrávání <span class="right muted" id="mapp"></span></h2>
       <div id="media">
@@ -272,6 +294,29 @@ function renderSensors(s) {
   top.forEach(function (p) { var tr = table.insertRow(), a = tr.insertCell(), b = tr.insertCell(), c = tr.insertCell(); a.className = "p"; a.textContent = p.name; b.className = "n"; b.textContent = p.cpu.toFixed(1) + " %"; c.className = "n"; c.textContent = p.ram_mb >= 1024 ? (p.ram_mb / 1024).toFixed(1) + " GB" : p.ram_mb + " MB"; });
 }
 
+function clock(t) { var d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+function renderHealth(h) {
+  var card = $("health"); card.hidden = !h; if (!h) return;
+  card.className = "card" + (h.status === "ok" ? "" : " " + h.status);
+  $("hdot").className = "hdot" + (h.status === "ok" ? "" : " " + h.status);
+  var n = h.active.length;
+  $("htext").textContent = h.status === "ok" ? "Vše v pořádku" : h.status === "crit" ? "Kritický stav" : (n === 1 ? "1 upozornění" : n + " upozornění");
+  var box = $("hactive"); box.textContent = "";
+  h.active.forEach(function (a) {
+    var d = document.createElement("div"), dot = document.createElement("span"), t = document.createElement("span"), w = document.createElement("span");
+    d.className = "hline"; dot.className = "hdot " + a.level; t.className = "t"; t.textContent = a.text; w.className = "w"; w.textContent = "od " + clock(a.since);
+    d.appendChild(dot); d.appendChild(t); d.appendChild(w); box.appendChild(d);
+  });
+  var note = h.watched.length ? "Hlídám: " + h.watched.join(", ") + "." : "Zatím nemám co hlídat.";
+  if (h.missing.length) note += " Nehlídám: " + h.missing.join(", ") + " (spusť HWiNFO se sdílenou pamětí).";
+  $("hnote").textContent = note;
+  var ev = $("hevents"); ev.hidden = !h.events.length; ev.textContent = "";
+  h.events.slice(0, 3).forEach(function (e) {
+    var d = document.createElement("div"), a = document.createElement("span"), b = document.createElement("span");
+    a.textContent = clock(e.t); b.textContent = e.text; d.appendChild(a); d.appendChild(b); ev.appendChild(d);
+  });
+}
+
 function renderRest(s) {
   $("clock").textContent = s.time || "--:--"; $("date").textContent = s.date || "";
   $("dstate").textContent = s.discord_running ? "běží" : "neběží"; $("dopen").disabled = !s.discord_running;
@@ -285,7 +330,7 @@ function renderRest(s) {
 
 async function tick() {
   if (!shown || !window.pywebview) return;
-  try { var s = await pywebview.api.snapshot(); renderMedia(s.media, s.volume); renderSensors(s.sensors); renderRest(s); }
+  try { var s = await pywebview.api.snapshot(); renderMedia(s.media, s.volume); renderSensors(s.sensors); renderHealth(s.health); renderRest(s); }
   catch (e) { /* window closing */ }
 }
 function say(msg, ok) { var m = $("dmsg"); m.textContent = msg || ""; m.style.color = ok ? "var(--ok)" : "var(--warn)"; if (msg) setTimeout(function () { if (m.textContent === msg) m.textContent = ""; }, 5000); }
@@ -300,6 +345,7 @@ async function start() {
   cfg = await pywebview.api.init();
   $("hk").textContent = cfg.hotkey;
   if (cfg.hotkeys_failed.length) { $("warn").hidden = false; $("warn").textContent = "Zkratku " + cfg.hotkey + " používá jiná aplikace – změň ji v config.toml ([hotkeys] toggle)."; }
+  $("htest").hidden = !cfg.banner;
   var d = cfg.discord;
   $("dmute").hidden = !d.mute; $("ddeaf").hidden = !d.deafen;
   var has = d.webhooks.length > 0; $("dsend").hidden = !has; $("dquick").hidden = !has || !d.quick.length; $("dhint").hidden = has;
@@ -316,6 +362,7 @@ document.addEventListener("keydown", function (e) { if (e.key === "Escape") hide
 ["prev", "play", "next"].forEach(function (id) { $(id).onclick = async function () { await pywebview.api.media(id === "play" ? "play_pause" : id); setTimeout(tick, 250); }; });
 $("vol").oninput = function () { volBusy = Date.now() + 1500; $("volval").textContent = this.value + " %"; pywebview.api.volume(Number(this.value)); };
 $("volmute").onclick = async function () { volBusy = 0; await pywebview.api.mute(!this.dataset.muted); tick(); };
+$("htest").onclick = function () { pywebview.api.alert_test(); };
 $("dopen").onclick = async function () { shown = false; var r = await pywebview.api.discord_open(); if (!r.ok) { shown = true; say(r.message, false); } };
 $("dmute").onclick = async function () { var r = await pywebview.api.discord_key("mute"); if (!r.ok) say(r.message, false); };
 $("ddeaf").onclick = async function () { var r = await pywebview.api.discord_key("deafen"); if (!r.ok) say(r.message, false); };
