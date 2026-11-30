@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @dataclass
 class HotkeysConfig:
-    toggle: str = "ctrl+alt+o"  # show / hide the overlay
+    toggle: str = "ctrl+shift+o"  # show / hide the overlay (registered globally: no other app gets the keys)
     play_pause: str = ""  # optional global hotkeys that work even when the overlay is hidden
     next_track: str = ""
     prev_track: str = ""
@@ -53,6 +53,8 @@ class AlertsConfig:
     ram_warn: float = 95.0
     ram_crit: float = 98.0
     vram_warn: float = 96.0
+    gpu_hot_temp_warn: float = 95.0  # GPU hot spot / memory junction (HWiNFO only; hotter than the core by design)
+    gpu_hot_temp_crit: float = 105.0
     drive_temp_warn: float = 65.0
     drive_temp_crit: float = 75.0
     board_temp_warn: float = 90.0

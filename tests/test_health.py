@@ -123,6 +123,11 @@ def test_hwinfo_temperatures_use_drive_and_board_limits():
     s = {"temps": [{"name": "Samsung SSD 990 PRO", "temp_c": 68, "kind": "drive"},
                    {"name": "VRM MOS", "temp_c": 68, "kind": "board"}]}
     assert levels(s) == {"temp.Samsung SSD 990 PRO": WARN, "temp.VRM MOS": OK}
+    hot = {"temps": [{"name": "Grafika: hotspot", "temp_c": 96, "kind": "gpu"},
+                     {"name": "Grafika: paměti", "temp_c": 80, "kind": "gpu"}]}
+    assert levels(hot) == {"temp.Grafika: hotspot": WARN, "temp.Grafika: paměti": OK}  # own, higher limits
+    hot["temps"][0]["temp_c"] = 106
+    assert levels(hot)["temp.Grafika: hotspot"] == CRIT
 
 
 # --- monitor ---------------------------------------------------------------------------------------

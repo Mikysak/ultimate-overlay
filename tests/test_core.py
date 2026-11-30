@@ -64,6 +64,10 @@ def test_config_rejects_unknown_keys_and_bad_side(tmp_path):
         cfgmod.load(p)
 
 
+def test_default_toggle_hotkey_is_ctrl_shift_o():
+    assert parse_hotkey(cfgmod.Config().hotkeys.toggle) == (MOD_CONTROL | MOD_SHIFT, ord("O"))
+
+
 def test_shipped_config_loads():
     assert cfgmod.load(cfgmod.ROOT / "config.toml", local=cfgmod.ROOT / "does-not-exist.toml").hotkeys.toggle
 

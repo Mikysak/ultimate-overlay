@@ -121,12 +121,13 @@ def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
                                 level=(CRIT if thermal else WARN) if reasons else OK,
                                 text=f"{name} snižuje výkon: {', '.join(reasons)}", sustain_s=5))
 
+    limits = {"drive": (a.drive_temp_warn, a.drive_temp_crit, "teploty disků"),
+              "gpu": (a.gpu_hot_temp_warn, a.gpu_hot_temp_crit, "hotspot grafiky")}
     for x in sample.get("temps") or []:
-        drive = x.get("kind") == "drive"
-        warn, crit = (a.drive_temp_warn, a.drive_temp_crit) if drive else (a.board_temp_warn, a.board_temp_crit)
+        warn, crit, group = limits.get(x.get("kind"), (a.board_temp_warn, a.board_temp_crit, "teploty desky"))
         if warn or crit:
             checks.append(Check("temp." + x["name"], f"{x['name']}: teplota", x["temp_c"], "°C", warn or None,
-                                crit or None, 3, group="teploty disků" if drive else "teploty desky"))
+                                crit or None, 3, group=group))
     return checks, missing
 
 

@@ -23,6 +23,11 @@ _CPU_TEMP_LABELS = ("cpu (tctl/tdie)", "cpu die (average)", "cpu package", "cpu 
                     "core temperatures", "cpu ccd1 (tdie)", "cpu")
 
 
+# label prefix (lower case) -> name shown; the plain "GPU Temperature" comes from the vendor library instead
+_GPU_EXTRA = (("gpu hot spot", "Grafika: hotspot"), ("gpu hotspot", "Grafika: hotspot"),
+              ("gpu memory junction", "Grafika: paměti"), ("gpu memory temperature", "Grafika: paměti"))
+
+
 def _text(raw: bytes) -> str:
     return raw.split(b"\0", 1)[0].decode("latin-1", "replace").strip()
 
@@ -74,6 +79,14 @@ def summarize(readings: list[dict]) -> dict[str, Any]:
         if r["type"] == TYPE_POWER and out["cpu_power_w"] is None and low.startswith("cpu package power"):
             out["cpu_power_w"] = round(r["value"])
     seen = set()
+    for r in readings:  # GPU temperatures the vendor library does not report (first: they matter most)
+        if r["type"] != TYPE_TEMP or not 0 < r["value"] < 150:
+            continue
+        low = r["label"].lower()
+        name = next((text for key, text in _GPU_EXTRA if low.startswith(key)), None)
+        if name and name not in seen and len(out["temps"]) < 6:
+            seen.add(name)
+            out["temps"].append({"name": name, "temp_c": round(r["value"]), "kind": "gpu"})
     for r in readings:
         if r["type"] != TYPE_TEMP or not 0 < r["value"] < 150:
             continue

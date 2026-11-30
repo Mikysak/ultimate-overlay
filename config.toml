@@ -1,7 +1,7 @@
 # Ultimate Overlay – nastavení. Tajné věci (adresy webhooků) patří do config.local.toml, který není v gitu.
 
 [hotkeys]
-toggle = "ctrl+alt+o"   # zobrazit / skrýt overlay
+toggle = "ctrl+shift+o" # zobrazit / skrýt overlay (stejná zkratka; nic jiného se s ní neotevře)
 play_pause = ""          # volitelné globální zkratky, fungují i při skrytém overlayi (např. "ctrl+alt+p")
 next_track = ""
 prev_track = ""
@@ -36,6 +36,8 @@ fan_stop_temp = 70       # větrák grafiky stojí nad touto teplotou
 ram_warn = 95            # % zaplnění
 ram_crit = 98
 vram_warn = 96           # % zaplnění
+gpu_hot_temp_warn = 95   # °C; hotspot a paměti grafiky, jen s HWiNFO (bývají o 10-15 °C nad jádrem)
+gpu_hot_temp_crit = 105
 drive_temp_warn = 65     # °C; disky a deska jen s HWiNFO
 drive_temp_crit = 75
 board_temp_warn = 90

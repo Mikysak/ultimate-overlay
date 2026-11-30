@@ -90,6 +90,19 @@ def test_hwinfo_parse_and_summary():
                             {"name": "Motherboard", "temp_c": 36, "kind": "board"}]
 
 
+def test_hwinfo_gpu_hot_spot_and_memory_temperatures():
+    buf = build_shared_memory(
+        ["GPU [#0]: NVIDIA GeForce RTX 4070", "S.M.A.R.T.: Samsung SSD"],
+        [(hwinfo.TYPE_TEMP, 1, "Drive Temperature", "°C", 40.0),
+         (hwinfo.TYPE_TEMP, 0, "GPU Temperature", "°C", 62.0),  # the core: comes from the vendor library
+         (hwinfo.TYPE_TEMP, 0, "GPU Hot Spot Temperature", "°C", 75.4),
+         (hwinfo.TYPE_TEMP, 0, "GPU Memory Junction Temperature", "°C", 70.0)])
+    temps = hwinfo.summarize(hwinfo.parse(buf))["temps"]
+    assert temps == [{"name": "Grafika: hotspot", "temp_c": 75, "kind": "gpu"},
+                     {"name": "Grafika: paměti", "temp_c": 70, "kind": "gpu"},
+                     {"name": "Samsung SSD", "temp_c": 40, "kind": "drive"}]
+
+
 def test_hwinfo_cpu_temp_fallbacks_and_missing():
     buf = build_shared_memory(["CPU [#0]: Intel Core"], [(hwinfo.TYPE_TEMP, 0, "CPU Package", "°C", 71.0)])
     assert hwinfo.summarize(hwinfo.parse(buf))["cpu_temp_c"] == 71.0

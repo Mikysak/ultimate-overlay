@@ -1,6 +1,6 @@
 # Ultimate Overlay
 
-Panel na klávesovou zkratku (výchozí **Ctrl+Alt+O**) pro Windows 11: ovládání přehrávání, výkon a teploty PC
+Panel na klávesovou zkratku (výchozí **Ctrl+Shift+O**) pro Windows 11: ovládání přehrávání, výkon a teploty PC
 a rychlé akce pro Discord. Na pozadí navíc **hlídá stav hardwaru** a upozorní, když je něco v nepořádku
 (teplota, příkon, zaplněná paměť). Skrytý overlay jen jednou za 5 s přečte pár hodnot (asi 1 ms práce) – při hraní
 nestojí žádný znatelný výkon.
@@ -18,7 +18,9 @@ nestojí žádný znatelný výkon.
 | **Discord** | přepnutí do Discordu s otevřeným hledáním chatu (Ctrl+K), tlačítka ztlumit/ohluchnout, rychlé zprávy do kanálu | okno Discordu, tvoje klávesové zkratky, webhooky |
 | patička | stav hlasového agenta Jarvis (režim), pokud běží | `http://127.0.0.1:8765/api/status` |
 
-Ovládání: **Ctrl+Alt+O** zobrazit/skrýt, **Esc** skrýt, **mezerník** přehrát/pozastavit, ⏻ ukončit.
+Ovládání: **Ctrl+Shift+O** zobrazit/skrýt, **Esc** skrýt, **mezerník** přehrát/pozastavit, ⏻ ukončit.
+Zkratka je registrovaná globálně, takže ji dostane jen overlay – v jiných programech (např. správce záložek
+v prohlížeči) po dobu běhu overlaye nic neudělá. Změna: `[hotkeys] toggle` v `config.toml`.
 
 ## Spuštění
 
@@ -58,7 +60,8 @@ klesne zřetelně pod limit a vydrží tam 15 s.
 
 | Co se hlídá | Výchozí limit | Zdroj |
 |---|---|---|
-| teplota grafiky | varování 83 °C, kritická = teplota, při které karta sama zpomaluje (RTX 5070: 87 °C) | NVML |
+| teplota grafiky (jádro) | varování 83 °C, kritická = teplota, při které karta sama zpomaluje (RTX 5070: 87 °C) | NVML |
+| hotspot a paměti grafiky | varování 95 °C, kritická 105 °C – jen pokud je karta a HWiNFO hlásí | HWiNFO |
 | příkon grafiky | limit příkonu karty + 10 % (RTX 5070: 275 W) | NVML |
 | grafika snižuje výkon (teplota, napájení) | hned, jak to karta ohlásí | NVML |
 | větrák grafiky stojí | 0 % při 70 °C a víc | NVML |
@@ -68,6 +71,9 @@ klesne zřetelně pod limit a vydrží tam 15 s.
 | příkon procesoru | 150 W | HWiNFO |
 | teploty disků / desky | 65 / 75 °C, deska 90 / 105 °C | HWiNFO |
 | horko bez zátěže (podezření na chlazení) | procesor 75 °C pod 20 % zátěže, grafika 70 °C pod 15 %, déle než minutu | NVML, HWiNFO |
+
+Knihovna NVIDIA (NVML) dává jen teplotu jádra; hotspot a teplotu pamětí umí přečíst HWiNFO, a jen u karet, které
+je hlásí (u RTX 5070 to zatím není ověřené).
 
 Limit `0` v `[alerts]` danou kontrolu vypne, `enabled = false` vypne hlídání celé. Bez běžícího HWiNFO se hlídá jen
 grafika NVIDIA, RAM a VRAM – karta to v panelu říká („Nehlídám: teplota procesoru“). Na pozadí se z grafik čte jen

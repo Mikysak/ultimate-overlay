@@ -34,7 +34,9 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
 - `sensors/gpu.py` – čítače výkonu Windows (`GPU Engine`, `GPU Adapter Memory`; fungují pro všechny výrobce) spojené
   podle LUID se jmény z registru `HKLM\SOFTWARE\Microsoft\DirectX`; NVIDIA navíc NVML (teplota, příkon, větrák).
 - `sensors/hwinfo.py` – teplota CPU ze sdílené paměti HWiNFO (`OpenFileMapping`, ne `mmap` – ten v `Global\` nemá právo).
-- `hotkeys.py` – `RegisterHotKey` ve vlastním vlákně, `send_keys` pro zkratky Discordu.
+- `hotkeys.py` – `RegisterHotKey` ve vlastním vlákně, `send_keys` pro zkratky Discordu. Výchozí zkratka panelu je
+  Ctrl+Shift+O (uživatel chtěl vlastní zkratku, se kterou se neotevře nic dalšího; Ctrl+Shift+J patří Jarvisovi).
+  Autostart: zástupce ve složce Po spuštění (`scripts\install_autostart.ps1`), na tomto PC nainstalovaný.
 - `config.py` – dataclassy ← `config.toml` ← `config.local.toml` (mimo git); `_merge` odmítá neznámé klíče.
 
 ## Pasti pywebview / Win32 (zjištěno naostro)
