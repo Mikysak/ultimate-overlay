@@ -91,7 +91,7 @@ def summarize(readings: list[dict]) -> dict[str, Any]:
             continue
         low = r["label"].lower()
         name = next((text for key, text in _GPU_EXTRA if low.startswith(key)), None)
-        if name and name not in seen and len(out["temps"]) < 8:
+        if name and name not in seen and len(out["temps"]) < 12:
             seen.add(name)
             out["temps"].append({"name": name, "temp_c": round(r["value"]), "kind": "gpu"})
     for kind in ("drive", "board"):  # drives before the board: with the cap below they matter more
@@ -99,13 +99,26 @@ def summarize(readings: list[dict]) -> dict[str, Any]:
             if r["type"] != TYPE_TEMP or not 0 < r["value"] < 150:
                 continue
             low, sensor = r["label"].lower(), r["sensor"].lower()
-            # only a drive's main sensor: "Drive Temperature 2 / 3" are controller hot spots with other limits
+            # only a drive's main sensor here: "Drive Temperature 2 / 3" are controller hot spots (see below)
             is_drive = low == "drive temperature"
             is_board = low.startswith(("motherboard", "system", "vrm", "vsoc", "chipset", "pch"))
-            if (is_drive if kind == "drive" else is_board) and (sensor, low) not in seen and len(out["temps"]) < 8:
+            if (is_drive if kind == "drive" else is_board) and (sensor, low) not in seen and len(out["temps"]) < 12:
                 seen.add((sensor, low))
                 name = _drive_name(r["sensor"]) if is_drive else r["label"]
                 out["temps"].append({"name": name[:26], "temp_c": round(r["value"]), "kind": kind})
+    # secondary drive sensors ("Drive Temperature 2 / 3": the controller runs 20-30 °C hotter): the hottest per drive
+    hottest: dict[str, tuple[float, str]] = {}
+    for r in readings:
+        if r["type"] != TYPE_TEMP or not 0 < r["value"] < 150:
+            continue
+        low = r["label"].lower()
+        if low.startswith("drive temperature ") and low[len("drive temperature "):].isdigit():
+            if r["sensor"] not in hottest or r["value"] > hottest[r["sensor"]][0]:
+                hottest[r["sensor"]] = (r["value"], r["sensor"])
+    for value, sensor in hottest.values():
+        if len(out["temps"]) < 12:
+            out["temps"].append({"name": _drive_name(sensor)[:20].rstrip() + " řadič", "temp_c": round(value),
+                                 "kind": "drive_ctrl"})
     return out
 
 

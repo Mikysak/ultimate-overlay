@@ -191,19 +191,36 @@ class Controller:
         self._placed: tuple[int, int] | None = None  # where show() put the panel (to notice a drag)
         self.sampler = Sampler(cfg.sensors.interval_ms, cfg.sensors.top_processes, cfg.sensors.hwinfo,
                                cfg.sensors.history, watch_interval_s=a.interval_s if a.enabled else 0.0,
-                               on_sample=self._on_sample if a.enabled else None)
+                               on_sample=self._on_sample if (a.enabled or cfg.server.enabled) else None)
+        self._last_lock = threading.Lock()
+        self._last_sample: dict | None = None  # newest sample of any kind (full or light), for the status server
+        self.status_server: Any = None
         self.media = MediaController()
         self.poller = StatePoller(cfg, self.media, self.sampler.active)
         self.api = Api(cfg, self.sampler, self.media, self.poller, self)
 
     def _on_sample(self, data: dict) -> None:
         """Sampler thread: evaluate the health of every sample (full or light) and notify about new alerts."""
-        from . import health
+        from . import health, phone
 
+        with self._last_lock:
+            self._last_sample = data
+        if self.monitor is None:
+            return
         checks, missing = health.collect(data, self.cfg.alerts)
         events = self.monitor.update(checks, time.monotonic(), missing, partial=bool(data.get("light")))
         if events:
             self.notify(self.monitor.active() or events)
+            if self.cfg.alerts.phone and self.cfg.jarvis.enabled:
+                phone.notify_events(events, self.cfg.jarvis.url, self.cfg.alerts.phone_level)
+
+    def status_document(self) -> dict:
+        """The /status answer: newest sample without `history` / `top` (no process names leave the overlay)."""
+        from . import status_server
+
+        with self._last_lock:
+            sample = self._last_sample
+        return status_server.build_status(sample, self.health_snapshot())
 
     def notify(self, alerts: list[dict]) -> bool:
         return self.banner.show(alerts) if self.banner is not None else False
@@ -306,6 +323,11 @@ class Controller:
         self.failed_hotkeys = list(hk.failed)
         self.sampler.start()
         self.poller.start()
+        if cfg.server.enabled:
+            from .status_server import StatusServer
+
+            self.status_server = StatusServer(cfg.server.port, self.status_document)
+            self.status_server.start()  # a busy port only logs a warning
         if cfg.sensors.hwinfo and cfg.sensors.hwinfo_task:
             threading.Thread(target=_start_hwinfo, args=(cfg.sensors.hwinfo_task,), name="hwinfo", daemon=True).start()
         log.info("Overlay připraven – %s ho zobrazí.", hotkey_label(cfg.hotkeys.toggle))
@@ -328,6 +350,8 @@ class Controller:
         finally:
             hk.stop()
             self.sampler.stop()
+            if self.status_server is not None:
+                self.status_server.stop()
 
 
 def _start_hwinfo(task: str) -> None:  # pragma: no cover - external process

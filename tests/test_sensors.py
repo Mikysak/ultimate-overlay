@@ -104,7 +104,21 @@ def test_hwinfo_parse_and_summary():
     out = hwinfo.summarize(readings)
     assert out["cpu_temp_c"] == 58.4 and out["cpu_power_w"] == 42
     assert out["temps"] == [{"name": "Samsung SSD 990 PRO 2TB", "temp_c": 44, "kind": "drive"},
-                            {"name": "Motherboard", "temp_c": 36, "kind": "board"}]
+                            {"name": "Motherboard", "temp_c": 36, "kind": "board"},
+                            {"name": "Samsung SSD 990 PRO řadič", "temp_c": 74, "kind": "drive_ctrl"}]
+
+
+def test_hwinfo_drive_controller_takes_hottest_secondary_sensor_per_drive():
+    buf = build_shared_memory(
+        ["S.M.A.R.T.: KINGSTON SFYRD2000G (50026B73) [F:]", "S.M.A.R.T.: Other SSD (X1) [D:]"],
+        [(hwinfo.TYPE_TEMP, 0, "Drive Temperature", "°C", 45.0),
+         (hwinfo.TYPE_TEMP, 0, "Drive Temperature 2", "°C", 60.0),
+         (hwinfo.TYPE_TEMP, 0, "Drive Temperature 3", "°C", 74.0),
+         (hwinfo.TYPE_TEMP, 1, "Drive Temperature", "°C", 30.0)])  # no secondary sensors: no controller item
+    temps = hwinfo.summarize(hwinfo.parse(buf))["temps"]
+    assert {"name": "KINGSTON SFYRD2000G řadič", "temp_c": 74, "kind": "drive_ctrl"} in temps
+    assert [t["kind"] for t in temps].count("drive_ctrl") == 1
+    assert [t["kind"] for t in temps].count("drive") == 2
 
 
 def test_hwinfo_gpu_hot_spot_and_memory_temperatures():

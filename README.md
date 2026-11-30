@@ -43,6 +43,7 @@ Log: `logs\overlay.log`. Běžet smí jen jedna instance.
 - `[sensors]` – interval měření, počet programů v žebříčku, čtení z HWiNFO.
 - `[alerts]` – hlídání hardwaru: limity, jak často kontrolovat, zvuk, délka upozornění (viz níže).
 - `[discord]` – viz níže. `[jarvis]` – zobrazení stavu hlasového agenta.
+- `[server]` – místní stavový server pro Jarvise (`enabled`, `port`, výchozí 8766; viz níže).
 
 Neznámý klíč v konfiguraci je chyba při startu (překlep neprojde potichu).
 
@@ -82,6 +83,28 @@ aktualizaci ovladače může přestat fungovat, overlay pak tato čidla jen pře
 Limit `0` v `[alerts]` danou kontrolu vypne, `enabled = false` vypne hlídání celé. Bez běžícího HWiNFO se hlídá jen
 grafika NVIDIA, RAM a VRAM – karta to v panelu říká („Nehlídám: teplota procesoru“). Na pozadí se z grafik čte jen
 NVIDIA (NVML); karta AMD se bez HWiNFO hlídá, jen když je panel vidět.
+
+Disky mají vedle hlavní teploty i vedlejší čidla (HWiNFO „Drive Temperature 2/3“ – řadič bývá o 20–30 °C teplejší).
+Overlay u každého disku ukáže nejteplejší z nich jako „<disk> řadič“ a hlídá ho vlastními limity
+`drive_ctrl_temp_warn` / `drive_ctrl_temp_crit` (85 / 95 °C).
+
+### Upozornění do telefonu (přes Jarvise)
+
+Když hlídání ohlásí nový problém (nebo ho po čase připomene), overlay pošle upozornění Jarvisovi
+(`POST <jarvis url>/api/notify`, JSON `title`, `body`, `level` = `warn`/`crit`, `source` = `overlay`), který ho doručí
+do telefonu. Posílá se jen text upozornění (např. „RTX 5070: teplota 88 °C (limit 87 °C)“), nic dalšího, a jen na
+adresu na tomto PC (`http://127.0.0.1…` / `http://localhost…`). Jarvis nemusí běžet – chyba se jen zapíše do logu.
+- `[alerts] phone = true` – zapnout / vypnout posílání.
+- `[alerts] phone_level = "crit"` – jen kritická upozornění; `"warn"` pošle i varování (pozor, varování o zaplněné
+  VRAM je na tomto PC téměř pořád).
+
+### Stavový server pro Jarvise
+
+Overlay poslouchá na `127.0.0.1:8766` (`[server] port`, `enabled = false` ho vypne). `GET /status` vrátí JSON
+`{"ok", "time", "sensors", "health"}` – poslední vzorek snímačů (bez žebříčku programů a historie, **žádné názvy
+procesů se neposílají ven**) a stav hlídání. Jiné cesty dávají 404, jiné metody 405, cizí hlavička `Host` 403.
+Když je overlay skrytý a hlídání vypnuté (`[alerts] enabled = false`), nic se neměří a vzorek může být starý.
+Je-li port obsazený, overlay to zaloguje a běží bez serveru.
 
 ### Teplota procesoru (HWiNFO na pozadí)
 
@@ -131,10 +154,7 @@ Struktura: `ultimate_overlay/app.py` (okno, API pro stránku, řízení), `hotke
 
 ## Co zatím chybí
 
-- Limity pro vedlejší čidla disků (řadič SSD bývá o 20–30 °C teplejší než hlavní čidlo) – zatím se hlídá jen
-  hlavní teplota každého disku.
 - Hlídání grafiky AMD na pozadí (teplota a příkon přes HWiNFO, VRAM přes čítače Windows).
-- Upozornění na telefon (např. přes Jarvise), když u PC nikdo není.
 - Teplota grafik AMD/Intel (čítače Windows ji nemají) – přijde přes HWiNFO.
 - Přes hru v exkluzivním fullscreenu se okno nezobrazí (bezokrajové okno ano).
 - Trvale viditelný mini-ukazatel výkonu ve hře (FPS, teploty) – nápad na další verzi.

@@ -25,6 +25,12 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
 - `health.py` – čistá logika: `collect(sample, cfg.alerts)` udělá z každého vzorku `Check`y, `HealthMonitor.update`
   je vyhodnotí s prodlevou (`sustain_s`), hysterezí a připomínáním a vrátí události k oznámení. Volá se z vlákna
   snímačů (`Controller._on_sample`) pro plné i lehké vzorky (`partial=True` = neodstraňovat, co lehký vzorek neměří).
+- `status_server.py` – místní HTTP server (stdlib, daemon vlákno, jen 127.0.0.1, port `[server] port` 8766):
+  `GET /status` pro Jarvise = poslední vzorek jakéhokoli druhu (`Controller._last_sample`, plný i lehký) + `health_snapshot()`.
+  Kontrola `Host` proti DNS rebindingu, žádné CORS, obsazený port jen varování. **Ven nikdy nejdou názvy procesů:**
+  `build_status` odstraní `top` a `history`; nový klíč ve vzorku s osobními daty tam nepřidávej. Server jen čeká na požadavky.
+- `phone.py` – nová upozornění (`raised`/`reminder`, úroveň dle `[alerts] phone_level`) se posílají Jarvisovi
+  `POST /api/notify` ve vlastním vlákně (timeout 3 s, chyby jen debug log), jen na loopback adresu.
 - `banner.py` + `ui/banner.html` – okno upozornění: druhé okno pywebview, které nebere fokus a propouští kliknutí
   (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED`), zobrazované přes Win32, ne přes `window.show()`.
 - `placement.py` + `screen.py` – poloha panelu. Geometrie (pracovní plocha, velikost, poloha) se počítá při **každém**

@@ -41,8 +41,12 @@ gpu_hot_temp_warn = 95   # °C; hotspot a paměti grafiky, jen s HWiNFO (bývaj�
 gpu_hot_temp_crit = 105
 drive_temp_warn = 65     # °C; disky a deska jen s HWiNFO
 drive_temp_crit = 75
+drive_ctrl_temp_warn = 85 # °C; řadič SSD (vedlejší čidla HWiNFO, bývá o 20-30 °C nad diskem)
+drive_ctrl_temp_crit = 95
 board_temp_warn = 90
 board_temp_crit = 105
+phone = true             # nová upozornění poslat i do telefonu přes Jarvise (POST /api/notify, jen na [jarvis] url)
+phone_level = "crit"     # "crit" = jen kritická, "warn" = i varování (zaplněná VRAM je skoro pořád)
 
 [discord]
 mute_keys = ""           # tvoje globální zkratka z Discordu (Nastavení -> Klávesové zkratky), např. "ctrl+shift+m"
@@ -58,3 +62,7 @@ username = ""
 [jarvis]
 enabled = true           # ukázat stav hlasového agenta, když běží
 url = "http://127.0.0.1:8765"
+
+[server]
+enabled = true           # místní stavový server pro Jarvise: GET http://127.0.0.1:<port>/status (jen loopback)
+port = 8766

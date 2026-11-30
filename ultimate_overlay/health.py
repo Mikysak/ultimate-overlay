@@ -129,6 +129,7 @@ def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
                                 text=f"{name} snižuje výkon: {', '.join(reasons)}", sustain_s=5))
 
     limits = {"drive": (a.drive_temp_warn, a.drive_temp_crit, "teploty disků"),
+              "drive_ctrl": (a.drive_ctrl_temp_warn, a.drive_ctrl_temp_crit, "řadiče disků"),
               "gpu": (a.gpu_hot_temp_warn, a.gpu_hot_temp_crit, "další čidla grafiky")}
     for x in sample.get("temps") or []:
         warn, crit, group = limits.get(x.get("kind"), (a.board_temp_warn, a.board_temp_crit, "teploty desky"))

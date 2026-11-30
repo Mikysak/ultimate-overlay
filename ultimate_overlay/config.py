@@ -60,8 +60,19 @@ class AlertsConfig:
     gpu_hot_temp_crit: float = 105.0
     drive_temp_warn: float = 65.0
     drive_temp_crit: float = 75.0
+    drive_ctrl_temp_warn: float = 85.0  # SSD controller (HWiNFO "Drive Temperature 2/3"): 20-30 °C above the drive
+    drive_ctrl_temp_crit: float = 95.0
     board_temp_warn: float = 90.0
     board_temp_crit: float = 105.0
+    phone: bool = True  # also send new alerts to the phone through Jarvis (POST /api/notify)
+    phone_level: str = "crit"  # "crit" = only critical alerts, "warn" = warnings too
+
+
+@dataclass
+class ServerConfig:
+    """Local status server the voice agent asks for the state of the PC (loopback only)."""
+    enabled: bool = True
+    port: int = 8766
 
 
 @dataclass
@@ -90,6 +101,7 @@ class Config:
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
     discord: DiscordConfig = field(default_factory=DiscordConfig)
     jarvis: JarvisConfig = field(default_factory=JarvisConfig)
+    server: ServerConfig = field(default_factory=ServerConfig)
 
 
 def _merge(obj: Any, data: dict, path: str = "") -> None:
@@ -126,9 +138,13 @@ def load(path: str | Path | None = None, local: str | Path | None = None) -> Con
     cfg.sensors.interval_ms = max(250, int(cfg.sensors.interval_ms))
     a = cfg.alerts
     for f in fields(a):
-        if f.name not in ("enabled", "sound"):
+        if f.name not in ("enabled", "sound", "phone", "phone_level"):
             value = getattr(a, f.name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
                 raise ValueError(f"alerts.{f.name} musí být nezáporné číslo")
     a.interval_s = max(2.0, float(a.interval_s))
+    if a.phone_level not in ("crit", "warn"):
+        raise ValueError("alerts.phone_level musí být 'crit' nebo 'warn'")
+    if not isinstance(cfg.server.port, int) or isinstance(cfg.server.port, bool) or not 0 <= cfg.server.port <= 65535:
+        raise ValueError("server.port musí být číslo 0-65535")
     return cfg
