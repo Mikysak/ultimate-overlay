@@ -586,6 +586,11 @@ class FpsMonitor:
             self._stop_locked()
             self._start_locked(pid, names, frozenset(n.lower() for n in ls_names) if names else frozenset())
 
+    def set_ls_active(self, active: bool) -> None:
+        """Lossless Scaling is scaling the game right now (its output window covers the game's monitor). No restart."""
+        with self._lock:
+            self._ls_active = bool(active)
+
     def state(self) -> FpsState:
         with self._lock:
             status = self._status
@@ -596,6 +601,14 @@ class FpsMonitor:
                 self._log_mode("pid", False)
                 return FpsState(status, self._agg.reading(now))
             game = self._agg.reading(now, "present")  # the game's own presents: real FPS, whatever LS does
+            if not getattr(self, "_ls_active", True):  # unknown = scaling (the name filter implies it)
+                # Lossless Scaling runs but is not scaling the game now: the game's own picture. Its display column can
+                # be mostly 0 while composed under another window, so the present cadence is used when it is far off.
+                shown = self._agg.reading(now)
+                if shown.displayed is None or (game.displayed and shown.displayed < 0.6 * game.displayed):
+                    shown = game
+                self._log_mode("name", False, False)
+                return FpsState(status, shown)
             # 14. 12. 2026 live: Lossless Scaling rows reach an unelevated session only now and then (adaptive mode,
             # lost ETW events), so a measured LS rate flipped between ~165, the game's rate and nothing - the counter
             # jumped and RFPS showed the displayed value. The LS output therefore always comes from its profile

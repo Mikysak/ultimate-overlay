@@ -278,6 +278,15 @@ class LosslessProbe:
         return self._names(pid).lower() == LS_EXE.lower()
 
 
+def _ls_process_running() -> bool:  # pragma: no cover - psutil
+    import psutil
+
+    try:
+        return any((p.info.get("name") or "").lower() == LS_EXE.lower() for p in psutil.process_iter(["name"]))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class GameTracker:
     """The game whose FPS is measured, independent of the keyboard focus. A game detected in the foreground (full-screen
     on its monitor, see `fps.choose_target`) is remembered with its monitor and stays the target while `visible(pid,
@@ -353,6 +362,8 @@ class CounterManager:
         self._hold = FpsHold()
         self._tracker: GameTracker | None = None
         self._ls_debounce = LsDebounce()
+        self._ls_run_at, self._ls_run = -1e9, False
+
         self._tick_no = 0
         self._game_names: dict[int, str] = {}
         self._on = False  # "Show the counter" (the widget is part of the overlay)
@@ -540,6 +551,12 @@ class CounterManager:
             self._wake.wait(LOOP_S)
             self._wake.clear()
 
+    def _ls_running(self) -> bool:
+        now = time.monotonic()
+        if now - self._ls_run_at >= 3.0:
+            self._ls_run_at, self._ls_run = now, _ls_process_running()
+        return self._ls_run
+
     def tick(self) -> None:  # pragma: no cover - Windows
         from . import screen
 
@@ -560,11 +577,15 @@ class CounterManager:
         else:
             target, game_mon = cur
             name, ls = None, ()
-            if self._ls_debounce.value(target, self._probe.active(game_mon)):
+            # 14. 12. 2026 live: switching PresentMon between PID and name mode whenever Lossless Scaling's window came
+            # and went (it hides when the game loses focus) restarted it and showed ~0 FPS for seconds. Now the name
+            # filter is used for as long as Lossless Scaling RUNS, and only the "scaling now" flag follows its window.
+            if self._ls_running():
                 name = self._game_name(target)
                 ls = (LS_EXE,) if name else ()
             self.fps.set_target(target, name, ls, (lambda n=name: self._ls_settings.profile(n or "")) if ls else None,
                                 (lambda m=game_mon: screen.refresh_rate(m)) if ls else None)
+            self.fps.set_ls_active(bool(ls) and self._probe.active(game_mon))
         s = self.settings()
         data = payload(s, self._hold.update(self.fps.state(), time.monotonic()), self._sample(), time.strftime("%H:%M"))
         with self._lock:
