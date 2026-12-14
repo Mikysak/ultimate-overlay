@@ -1,159 +1,175 @@
 # Ultimate Overlay
 
-Panel na klávesovou zkratku (výchozí **Ctrl+Shift+O**) pro Windows 11: ovládání přehrávání, výkon a teploty PC
-Na pozadí navíc **hlídá stav hardwaru** a upozorní, když je něco v nepořádku
-(teplota, příkon, zaplněná paměť). Skrytý overlay jen jednou za 5 s přečte pár hodnot (asi 1 ms práce) – při hraní
-nestojí žádný znatelný výkon.
+A hotkey overlay for Windows 11. Press **Ctrl+Shift+O** and a small panel slides in with media controls, live PC
+performance, GPU/CPU temperatures and a hardware health monitor. Press the hotkey again (or **Esc**) and it is gone.
 
-## Co umí
+While hidden it stays almost free: it reads a handful of values every 5 seconds (about 1 ms of work), so it
+costs no noticeable performance while you game. If something goes wrong (overheating, power draw, full memory) it
+shows a non-intrusive alert that never steals focus and lets mouse clicks pass through.
 
-| Karta | Co dělá | Odkud bere data |
+An optional integration shows the status of the Jarvis local voice assistant. It does nothing when Jarvis is not running.
+
+## Features
+
+| Card / section | What it does | Data source |
 |---|---|---|
-| **Stav hardwaru** | co je právě v nepořádku, co se hlídá a poslední události; tlačítko na zkušební upozornění | vyhodnocení stejných snímačů (viz „Hlídání hardwaru“) |
-| **Přehrávání** | co hraje (název, autor, obal, průběh), ⏮ ⏯ ⏭, hlasitost a ztlumení PC | systémové ovládání médií Windows – stejné, na které míří multimediální klávesy; funguje pro YouTube v prohlížeči, Spotify, VLC… |
-| **Procesor** | vytížení celkem i po vláknech, frekvence, RAM, graf poslední minuty, teplota a příkon | `psutil`; teplota a příkon z HWiNFO (viz níže) |
-| **Grafika** | pro každou kartu zátěž a VRAM; u NVIDIA i teplota, příkon a větrák | čítače výkonu Windows (NVIDIA, AMD i Intel) + NVML |
-| **Síť a disk** | rychlost stahování/odesílání a čtení/zápisu, další teploty z HWiNFO | `psutil`, HWiNFO |
-| **Nejvytíženější programy** | co právě žere procesor a paměť | `psutil` |
-| sekce Jarvis | stav hlasového agenta (režim, reaktor), jedno tlačítko Zapnout / Vypnout (z „off“ pošle `full`, jinak `off`), Ztlumit mikrofon, Otevřít Jarvise; „Jarvis neběží“, když neodpovídá | `GET http://127.0.0.1:8765/api/status`; příkazy jedna zpráva na `ws://127.0.0.1:8765/ws` |
+| **Hardware health** | What is wrong right now, what is being watched, recent events, a button for a test alert | The same sensors, evaluated against the thresholds below |
+| **Now playing** | Title, artist, artwork, progress, previous / play-pause / next, system volume and mute | Windows media session (the same one the media keys use): browsers, Spotify, VLC, ... |
+| **Processor** | Total and per-thread load, frequency, RAM, one-minute graph, temperature and power | `psutil`; temperature and power from HWiNFO (optional) |
+| **Graphics** | Load and VRAM per GPU; on NVIDIA also temperature, power and fan | Windows performance counters (NVIDIA, AMD, Intel) + NVML |
+| **Network and disk** | Download / upload and read / write rates, extra temperatures | `psutil`, HWiNFO |
+| **Top programs** | What is using the most CPU and memory right now | `psutil` |
+| **Jarvis** (optional) | Assistant mode, one Turn on / Turn off button, mute microphone, open Jarvis | Local Jarvis on `127.0.0.1:8765` |
 
-Ovládání: **Ctrl+Shift+O** zobrazit/skrýt, **Esc** skrýt, **mezerník** přehrát/pozastavit, ⏻ ukončit.
-Panel jde chytit za horní lištu (hodiny) a přesunout kamkoli; poloha se pamatuje i po restartu (`state.json`). **Dvojklik na lištu** ho vrátí ke kraji obrazovky. Poloha a výška se počítají při každém zobrazení, takže se panel přizpůsobí aktuálnímu rozlišení a monitorům; když by uložená poloha už nebyla na obrazovce vidět, panel se přichytí ke kraji.
-Zkratka je registrovaná globálně, takže ji dostane jen overlay – v jiných programech (např. správce záložek
-v prohlížeči) po dobu běhu overlaye nic neudělá. Změna: `[hotkeys] toggle` v `config.toml`.
+Controls: **Ctrl+Shift+O** show / hide, **Esc** hide, **Space** play / pause. Drag the panel by its top bar; the position
+is remembered, and double-clicking the bar snaps it back to the screen edge. Position and height are recomputed on
+every show, so resolution and monitor changes are handled. There are no scrollbars: the window fits its content.
 
-## Spuštění
+### Panel or sections
+
+By default there is one panel. The **Split into sections** button turns each section (Clock, Now playing, PC
+performance, Hardware health, Jarvis) into its own small window. Each window has a lock (a locked window stays put),
+a "merge back into the panel" button and a hide button. Hidden sections are re-enabled in the **Layout** card of the
+panel. The hotkey shows and hides all windows at once. The layout is saved in `data/layout.json`, and saved
+positions are snapped onto the monitors that are connected at that moment.
+
+### Click-through in games
+
+When a full-screen game is in the foreground, the mouse passes through the overlay (no hover, no clicks), so it can
+never get in your way. Disable with `click_through_in_game = false` in `[window]`. Alerts are always click-through and
+never take focus. They are visible over borderless-window games, not over exclusive fullscreen.
+
+### Hardware alerts
+
+When a value stays over its limit for `sustain_s` (10 s, so short spikes do not alarm), you get:
+
+- a banner at the top centre of the screen for 8 s (no focus, mouse passes through),
+- a Windows sound (`sound = false` disables it),
+- an entry on the Hardware health card, which stays while the problem lasts, plus a line in `logs\overlay.log`.
+
+The alert repeats every 10 minutes while the problem persists (`repeat_min`) and clears once the value is clearly
+below its limit for 15 s.
+
+| Watched | Default limit | Source |
+|---|---|---|
+| GPU core temperature | warn 83 C; critical = the card's own throttle temperature | NVML |
+| GPU memory / hotspot temperature | warn 95 C, critical 105 C | NVIDIA driver (NVAPI), or HWiNFO |
+| GPU power | card power limit + 10 % | NVML |
+| GPU throttling (thermal / power) | as soon as the card reports it | NVML |
+| GPU fan stopped | 0 % at 70 C or more | NVML |
+| VRAM | 96 % | NVML / Windows counters |
+| RAM | warn 95 %, critical 98 % | `psutil` |
+| CPU temperature | warn 88 C, critical 95 C | HWiNFO |
+| CPU power | 150 W | HWiNFO |
+| Drive / SSD controller / board temperature | 65 / 75 C, 85 / 95 C, 90 / 105 C | HWiNFO |
+| Hot while idle (suspected cooling problem) | CPU 75 C under 20 % load, GPU 70 C under 15 %, for over a minute | NVML, HWiNFO |
+
+A limit of `0` disables that check; `[alerts] enabled = false` disables monitoring entirely. Without HWiNFO only the
+NVIDIA GPU, RAM and VRAM are watched, and the card says what is not being monitored.
+
+NVML only exposes the GPU core temperature. The extra sensors (memory junction temperature, and hotspot on RTX 30/40)
+are read through an undocumented NVAPI call that monitoring tools also use, without admin rights. It may stop
+working after a driver update, in which case those readings simply disappear. RTX 50-series cards do not
+publish a hotspot at all.
+
+### CPU temperature via HWiNFO (optional)
+
+Windows cannot read a desktop CPU temperature without a kernel driver, and this project does not ship one. Instead it
+reads **HWiNFO**'s shared memory. HWiNFO needs administrator rights, so run the setup script once and confirm the
+UAC prompt:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\start.ps1            # na pozadí, skrytý do stisku zkratky
-powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -Visible   # rovnou zobrazený
-.venv\Scripts\python -m ultimate_overlay --visible                    # v konzoli (ladění)
-.venv\Scripts\python -m ultimate_overlay --sample                     # vypíše jeden vzorek snímačů jako JSON
-powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1   # spouštět s Windows (zrušení: uninstall_autostart.ps1)
+powershell -ExecutionPolicy Bypass -File scripts\setup_hwinfo.ps1           # one time
+powershell -ExecutionPolicy Bypass -File scripts\setup_hwinfo.ps1 -DryRun   # only print what would change
+powershell -ExecutionPolicy Bypass -File scripts\setup_hwinfo.ps1 -Remove   # undo
 ```
 
-Log: `logs\overlay.log`. Běžet smí jen jedna instance.
+It configures HWiNFO (sensors only, shared memory enabled, start minimised to the tray) and creates a scheduled task
+(`Ultimate Overlay HWiNFO`, no trigger) that the overlay starts when HWiNFO is not running, without a UAC prompt. The task
+points at the HWiNFO executable in Program Files. The free HWiNFO turns shared memory off after 12 hours; this
+project does not work around that. Without HWiNFO the CPU temperature shows as "-", and everything else keeps working.
 
-## Nastavení (`config.toml`)
+## Requirements
 
-- `[hotkeys] toggle` – zkratka overlaye. Volitelně `play_pause`, `next_track`, `prev_track`: globální zkratky,
-  které fungují i při skrytém overlayi (např. pozastavit video ze hry).
-- `[window]` – šířka, strana obrazovky (`right`/`left`), okraj.
-- `[sensors]` – interval měření, počet programů v žebříčku, čtení z HWiNFO.
-- `[alerts]` – hlídání hardwaru: limity, jak často kontrolovat, zvuk, délka upozornění (viz níže).
-- `[discord]` – už neexistuje; starý `config.toml` s touto sekcí se načte a sekce se přeskočí (zapíše se do logu). `[jarvis]` – stav a ovládání hlasového agenta (`enabled`, `url` – jen loopback, `app_dir` – složka projektu Jarvise; když je nastavená, objeví se tlačítko „Otevřít Jarvise“ (spustí `<app_dir>\.venv\Scripts\pythonw.exe -m voice_agent app`), výchozí `""` = tlačítko skryté). Příkazy posílá Python, ne stránka; povoleno je jen `mode` (full/game/off), `mute` a `stop`. Pád procesu: `logs\crash.log` (faulthandler) a neošetřené výjimky všech vláken v `logs\overlay.log`.
-- `[server]` – místní stavový server pro Jarvise (`enabled`, `port`, výchozí 8766; viz níže).
+- Windows 11 (WebView2 runtime, included with Windows 11)
+- Python 3.10
+- Optional: HWiNFO for CPU / drive / board temperatures and CPU power; an NVIDIA GPU for NVML / NVAPI sensors
 
-Neznámý klíč v konfiguraci je chyba při startu (překlep neprojde potichu).
-
-### Hlídání hardwaru
-
-Overlay průběžně vyhodnocuje snímače – když je vidět, každou sekundu, když je skrytý, každých 5 s (`interval_s`).
-Když hodnota překračuje limit déle než `sustain_s` (10 s, aby krátká špička nebyla poplach), přijde upozornění:
-
-- **okno nahoře uprostřed obrazovky** na 8 s – nebere fokus a propouští kliknutí, takže hře nepřekáží
-  (přes exkluzivní fullscreen vidět není, přes bezokrajové okno ano),
-- **zvuk** Windows (`sound = false` ho vypne),
-- **karta „Stav hardwaru“** v panelu, kde problém zůstává, dokud trvá, a zápis do `logs\overlay.log`.
-
-Dokud problém trvá, připomene se každých 10 minut (`repeat_min`, 0 = jen jednou). Upozornění zmizí, až hodnota
-klesne zřetelně pod limit a vydrží tam 15 s.
-
-| Co se hlídá | Výchozí limit | Zdroj |
-|---|---|---|
-| teplota grafiky (jádro) | varování 83 °C, kritická = teplota, při které karta sama zpomaluje (RTX 5070: 87 °C) | NVML |
-| paměti grafiky (u starších karet i hotspot) | varování 95 °C, kritická 105 °C | neveřejné rozhraní ovladače NVIDIA (funguje i na pozadí, bez HWiNFO), případně HWiNFO |
-| příkon grafiky | limit příkonu karty + 10 % (RTX 5070: 275 W) | NVML |
-| grafika snižuje výkon (teplota, napájení) | hned, jak to karta ohlásí | NVML |
-| větrák grafiky stojí | 0 % při 70 °C a víc | NVML |
-| VRAM | 96 % | NVML / čítače Windows |
-| RAM | varování 95 %, kritická 98 % | psutil |
-| teplota procesoru | varování 88 °C, kritická 95 °C | HWiNFO |
-| příkon procesoru | 150 W | HWiNFO |
-| teploty disků / desky | 65 / 75 °C, deska 90 / 105 °C | HWiNFO |
-| horko bez zátěže (podezření na chlazení) | procesor 75 °C pod 20 % zátěže, grafika 70 °C pod 15 %, déle než minutu | NVML, HWiNFO |
-
-Veřejná knihovna NVIDIA (NVML) dává jen teplotu jádra. Další čidla čte overlay neveřejným voláním ovladače,
-které používají i monitorovací programy – bez práv správce a bez HWiNFO. Na RTX 5070 tak získá **teplotu pamětí**
-(ověřeno proti HWiNFO: stejná hodnota jako „GPU Memory Junction Temperature“). **Hotspot karty řady RTX 50
-nezveřejňují** – nevidí ho ani HWiNFO; u karet RTX 30/40 ho overlay ukáže. Volání není zdokumentované: po
-aktualizaci ovladače může přestat fungovat, overlay pak tato čidla jen přestane ukazovat.
-
-Limit `0` v `[alerts]` danou kontrolu vypne, `enabled = false` vypne hlídání celé. Bez běžícího HWiNFO se hlídá jen
-grafika NVIDIA, RAM a VRAM – karta to v panelu říká („Nehlídám: teplota procesoru“). Na pozadí se z grafik čte jen
-NVIDIA (NVML); karta AMD se bez HWiNFO hlídá, jen když je panel vidět.
-
-Disky mají vedle hlavní teploty i vedlejší čidla (HWiNFO „Drive Temperature 2/3“ – řadič bývá o 20–30 °C teplejší).
-Overlay u každého disku ukáže nejteplejší z nich jako „<disk> řadič“ a hlídá ho vlastními limity
-`drive_ctrl_temp_warn` / `drive_ctrl_temp_crit` (85 / 95 °C).
-
-### Upozornění do telefonu (přes Jarvise)
-
-Když hlídání ohlásí nový problém (nebo ho po čase připomene), overlay pošle upozornění Jarvisovi
-(`POST <jarvis url>/api/notify`, JSON `title`, `body`, `level` = `warn`/`crit`, `source` = `overlay`), který ho doručí
-do telefonu. Posílá se jen text upozornění (např. „RTX 5070: teplota 88 °C (limit 87 °C)“), nic dalšího, a jen na
-adresu na tomto PC (`http://127.0.0.1…` / `http://localhost…`). Jarvis nemusí běžet – chyba se jen zapíše do logu.
-- `[alerts] phone = true` – zapnout / vypnout posílání.
-- `[alerts] phone_level = "crit"` – jen kritická upozornění; `"warn"` pošle i varování (pozor, varování o zaplněné
-  VRAM je na tomto PC téměř pořád).
-
-### Stavový server pro Jarvise
-
-Overlay poslouchá na `127.0.0.1:8766` (`[server] port`, `enabled = false` ho vypne). `GET /status` vrátí JSON
-`{"ok", "time", "sensors", "health"}` – poslední vzorek snímačů (bez žebříčku programů a historie, **žádné názvy
-procesů se neposílají ven**) a stav hlídání. Jiné cesty dávají 404, jiné metody 405, cizí hlavička `Host` 403.
-Když je overlay skrytý a hlídání vypnuté (`[alerts] enabled = false`), nic se neměří a vzorek může být starý.
-Je-li port obsazený, overlay to zaloguje a běží bez serveru.
-
-### Teplota procesoru (HWiNFO na pozadí)
-
-Windows neumí teplotu stolního procesoru přečíst bez ovladače v jádře, proto ji overlay sám neměří a bere ji
-z **HWiNFO** (na tomto PC je nainstalované). HWiNFO potřebuje práva správce, takže ho overlay nemůže skrytě
-spustit sám – jednou je potřeba spustit nastavení a potvrdit dotaz správce:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup_hwinfo.ps1           # jednorázově (jedno potvrzení správce)
-powershell -ExecutionPolicy Bypass -File scripts\setup_hwinfo.ps1 -DryRun   # jen vypíše, co by změnil
-powershell -ExecutionPolicy Bypass -File scripts\setup_hwinfo.ps1 -Remove   # vrátit zpět
-```
-
-Skript nastaví HWiNFO (jen senzory, sdílení hodnot, start minimalizovaně do oznamovací oblasti, bez úvodních oken)
-a vytvoří naplánovanou úlohu „Ultimate Overlay HWiNFO“ bez spouštěče. Overlay ji při svém startu spustí, když
-HWiNFO neběží (`[sensors] hwinfo_task`) – bez dotazu správce, bez okna a bez tlačítka na hlavním panelu; zůstane
-jen ikona v oznamovací oblasti. Na konci skript sám vypíše, jestli overlay teplotu procesoru vidí.
-
-Bezplatná verze HWiNFO sdílení hodnot po 12 hodinách vypne (znovu se zapne v jeho nastavení nebo jeho
-restartem); skript to neobchází. Bez HWiNFO je u procesoru „– °C“; teplota grafiky NVIDIA funguje vždy.
-
-### Panel, nebo sekce
-
-Výchozí je jeden panel. Tlačítkem **Rozdělit na sekce** v horní liště se z každé sekce (Hodiny, Přehrávání, Výkon PC,
-Stav hardwaru, Jarvis) stane vlastní malé okno ve stejném vzhledu. Každé okno má v liště:
-
-- **🔓 / 🔒** – odemčené jde přetáhnout za lištu; zamčené zůstane na místě (nemá chytací plochu) a poloha i zámek se pamatují;
-- **⧉** – „Spojit do panelu“ (zpět na jeden panel);
-- **✕** – tuto sekci skrýt (vrátit ji jde v panelu v kartě **Rozložení**, kde se zaškrtávají zobrazené sekce).
-
-Klávesová zkratka (Esc ve widgetu) ukazuje a skrývá všechna okna najednou. Rozložení (režim, a pro každou sekci
-zapnuto / poloha / velikost / zámek) je v `data/layout.json` (není v gitu); uložená poloha se při každém zobrazení
-přitáhne na monitor, který je právě připojený. Výchozí režim určuje `[layout] mode = "panel" | "sections"` v `config.toml`,
-přepnutí v overlayi má přednost a pamatuje se. Nikde není posuvník: každé okno (widget i panel) po vykreslení změří výšku svého obsahu a nechá si ji nastavit (`Api.fit`, šířka a poloha zůstanou; zamčený widget se jen zvětší / zmenší). Výška se ukládá do `data/layout.json` (`h`, panel `panel_h`) a je omezená pracovní plochou monitoru. Všechna okna čtou stejná data (jeden sběr stavu), skrytá okna nic nekreslí.
-
-## Vývoj
+## Install and run
 
 ```powershell
 py -3.10 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
+
+powershell -ExecutionPolicy Bypass -File scripts\start.ps1            # in the background, hidden until the hotkey
+powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -Visible   # show right away
+.venv\Scripts\python -m ultimate_overlay                              # in the foreground
+.venv\Scripts\python -m ultimate_overlay --visible                    # in the console, shown (debugging)
+.venv\Scripts\python -m ultimate_overlay --sample                     # print one sensor sample as JSON and exit
+powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1   # start with Windows (undo: uninstall_autostart.ps1)
+```
+
+Log: `logs\overlay.log` (crashes: `logs\crash.log`). Only one instance can run at a time.
+
+## Configuration
+
+Settings live in `config.toml`. Put personal overrides in `config.local.toml` next to it (git-ignored); it is merged on
+top. An unknown key is an error at startup, so typos do not pass silently.
+
+- `[hotkeys]` - `toggle` (default `ctrl+shift+o`); optional global `play_pause`, `next_track`, `prev_track` that also
+  work while the overlay is hidden.
+- `[window]` - `width`, `side` (`right` / `left`), `margin`, `start_visible`, `click_through_in_game`.
+- `[layout]` - `mode = "panel" | "sections"` (the default; switching in the overlay is remembered).
+- `[sensors]` - measuring interval, number of top programs, HWiNFO reading and its task name.
+- `[alerts]` - all limits above, check interval, sustain time, repeat, banner duration, sound, phone forwarding.
+- `[jarvis]` - `enabled`, `url` (loopback only), optional `app_dir` that adds an "Open Jarvis" button.
+- `[server]` - `enabled`, `port` (default 8766) for the local status endpoint.
+
+## Jarvis integration (optional)
+
+Jarvis is a local voice assistant that can run on the same PC. If it is running, the overlay reads
+`GET http://127.0.0.1:8765/api/status` and shows its state. The Jarvis card can send a single message to
+`ws://127.0.0.1:8765/ws`, limited to switching mode (full / game / off), muting and stopping. If Jarvis is not
+running, the card says so and nothing else happens. Set `[jarvis] enabled = false` to remove it. The overlay also sends
+new alerts to Jarvis (`POST /api/notify`, title and body only) so it can forward them to a phone; control this with
+`[alerts] phone` and `phone_level`.
+
+The overlay exposes `GET http://127.0.0.1:8766/status` (JSON with the latest sensor sample and the health state)
+for Jarvis. It binds to loopback only, checks the `Host` header against DNS rebinding, and never includes process
+names. Disable it with `[server] enabled = false`.
+
+## Privacy
+
+Everything is local. The overlay makes no internet connections and has no telemetry or accounts. The only network
+traffic is on loopback (`127.0.0.1`): the status server on port 8766 and, if you use Jarvis, requests to its port
+8765. Process names are never exposed through the status endpoint. Media titles are shown in the panel only.
+
+## Tests
+
+```powershell
 .venv\Scripts\python -m pytest -q
 ```
 
-Struktura: `ultimate_overlay/app.py` (okno, API pro stránku, řízení), `hotkeys.py`, `media.py`,
-`sensors/` (`system.py`, `gpu.py`, `hwinfo.py`), `health.py` (vyhodnocení stavu), `banner.py` + `ui/banner.html`
-(okno upozornění), `ui/index.html` (panel i widgety sekcí v jednom souboru, bez externích zdrojů), `layout.py` (režim, sekce, zámky, poloha).
+The tests cover pure logic only (alerts, layout, placement, sensors, bridge); they need no GUI or network.
 
-## Co zatím chybí
+## Known limitations
 
-- Hlídání grafiky AMD na pozadí (teplota a příkon přes HWiNFO, VRAM přes čítače Windows).
-- Teplota grafik AMD/Intel (čítače Windows ji nemají) – přijde přes HWiNFO.
-- Přes hru v exkluzivním fullscreenu se okno nezobrazí (bezokrajové okno ano).
-- Trvale viditelný mini-ukazatel výkonu ve hře (FPS, teploty) – nápad na další verzi.
+- Background monitoring of AMD GPUs is limited; temperatures of AMD / Intel GPUs need HWiNFO.
+- The overlay does not appear over exclusive-fullscreen games (borderless windows work).
+- No always-visible in-game mini counter (FPS, temperatures) yet.
+
+## Credits
+
+- [pywebview](https://pywebview.flowrl.com/) with Microsoft Edge WebView2 for the window and UI
+- [psutil](https://github.com/giampaolo/psutil) for system metrics
+- [nvidia-ml-py](https://pypi.org/project/nvidia-ml-py/) (NVML) for NVIDIA sensors
+- [HWiNFO](https://www.hwinfo.com/) shared memory for CPU, drive and board sensors (not bundled)
+- Windows media session APIs via the [winrt](https://github.com/pywinrt/pywinrt) projections
+- [pycaw](https://github.com/AndreMiras/pycaw) and [pywin32](https://github.com/mhammond/pywin32) for volume control and Win32
+- [tomli](https://github.com/hukkin/tomli) for TOML parsing on Python 3.10, [pytest](https://pytest.org/) for tests
+
+The global hotkey uses the Win32 `RegisterHotKey` API directly; no keyboard-hook library is involved.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
