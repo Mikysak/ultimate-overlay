@@ -25,6 +25,13 @@ window. An extra on / off hotkey just for the counter can be set in `[counter] h
   the foreground and only while the counter is shown.
 - FPS is the rate at which the **game presents its frames** (over about one second); "1 % low" comes from the same
   data over 5 seconds. Nothing tries to detect frame generation (see *Known limitations*).
+
+> **A note on frame generation.** Frame-gen FPS counting and I had some *creative differences* during development.
+> It wanted to tell me DLSS, FSR, AFMF and Lossless Scaling were all stacked on top of each other, that my real FPS
+> was 0.3, then 165, then 2, then nothing at all - sometimes all within the same second. After a long and honest
+> conversation (mostly me swearing at a 1-pixel-tall number) we agreed to see other people. The counter now shows
+> what the game actually presents, and we're both happier this way. Maybe we'll get back together one day.
+
 - The strip never jumps: every cell has a fixed width reserved for its worst case (4-digit FPS, `100°C`, `100%`), digits are tabular, and the window size depends only on the
   items and the language, never on the current values.
 - The counter stays on the monitor of the last game it saw (or at the place you dragged it to); focusing another monitor
