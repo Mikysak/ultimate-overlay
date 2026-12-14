@@ -168,36 +168,6 @@ def covers(rect: Rect | None, monitor: Rect | None, slack: int = 2) -> bool:
             and rect[2] >= monitor[2] - slack and rect[3] >= monitor[3] - slack)
 
 
-def covering_window_pids(monitor: Rect | None) -> set[int]:  # pragma: no cover - Windows only
-    """Process ids that own a visible top-level window covering `monitor` (Lossless Scaling's output window)."""
-    import ctypes
-    from ctypes import wintypes
-
-    if monitor is None:
-        return set()
-    u = ctypes.WinDLL("user32")
-    u.IsWindowVisible.argtypes = [ctypes.c_void_p]
-    u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
-    u.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
-    found: set[int] = set()
-    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, wintypes.LPARAM)
-
-    def cb(hwnd, _lparam):
-        try:
-            if u.IsWindowVisible(hwnd):
-                r = wintypes.RECT()
-                if u.GetWindowRect(hwnd, ctypes.byref(r)) and covers((r.left, r.top, r.right, r.bottom), monitor):
-                    pid = wintypes.DWORD(0)
-                    u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-                    found.add(int(pid.value))
-        except Exception:  # noqa: BLE001
-            pass
-        return True
-
-    u.EnumWindows(proto(cb), 0)
-    return found
-
-
 def mostly_covers(rect: Rect | None, monitor: Rect | None, fraction: float = 0.9) -> bool:
     """`rect` overlaps at least `fraction` of the monitor's area (a borderless game with a few odd pixels)."""
     if rect is None or monitor is None:
@@ -210,7 +180,7 @@ def mostly_covers(rect: Rect | None, monitor: Rect | None, fraction: float = 0.9
 
 def process_window_visible(pid: int, monitor: Rect | None, cover: bool = True) -> bool:  # pragma: no cover - Windows only
     """Does process `pid` still own a visible, not minimised, not cloaked top-level window (mostly covering `monitor`
-    when `cover`)? A Lossless Scaling window above the game does not matter: the game's own window is still visible."""
+    when `cover`)?"""
     import ctypes
     from ctypes import wintypes
 
@@ -367,45 +337,3 @@ def set_counter_style(hwnd: int, click_through: bool) -> bool:  # pragma: no cov
     if not was_layered:
         u.SetLayeredWindowAttributes(h, 0, 255, 0x2)  # LWA_ALPHA
     return True
-
-
-def refresh_rate(monitor: Rect | None) -> float | None:  # pragma: no cover - Windows only
-    """Current refresh rate (Hz) of the monitor whose rectangle is `monitor` (None when it cannot be read)."""
-    import ctypes
-    from ctypes import wintypes
-
-    if monitor is None:
-        return None
-    try:
-        class MONITORINFOEXW(ctypes.Structure):
-            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
-                        ("dwFlags", wintypes.DWORD), ("szDevice", ctypes.c_wchar * 32)]
-
-        class DEVMODEW(ctypes.Structure):
-            _fields_ = [("dmDeviceName", ctypes.c_wchar * 32), ("dmSpecVersion", wintypes.WORD),
-                        ("dmDriverVersion", wintypes.WORD), ("dmSize", wintypes.WORD),
-                        ("dmDriverExtra", wintypes.WORD), ("dmFields", wintypes.DWORD),
-                        ("pad1", ctypes.c_byte * 16), ("dmColor", ctypes.c_short), ("dmDuplex", ctypes.c_short),
-                        ("dmYResolution", ctypes.c_short), ("dmTTOption", ctypes.c_short),
-                        ("dmCollate", ctypes.c_short), ("dmFormName", ctypes.c_wchar * 32),
-                        ("dmLogPixels", wintypes.WORD), ("dmBitsPerPel", wintypes.DWORD),
-                        ("dmPelsWidth", wintypes.DWORD), ("dmPelsHeight", wintypes.DWORD),
-                        ("dmDisplayFlags", wintypes.DWORD), ("dmDisplayFrequency", wintypes.DWORD),
-                        ("pad2", ctypes.c_byte * 28)]
-
-        u = ctypes.WinDLL("user32")
-        u.MonitorFromPoint.restype = wintypes.HANDLE
-        u.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
-        hmon = u.MonitorFromPoint(wintypes.POINT((monitor[0] + monitor[2]) // 2, (monitor[1] + monitor[3]) // 2), 2)
-        info = MONITORINFOEXW()
-        info.cbSize = ctypes.sizeof(info)
-        if not u.GetMonitorInfoW(wintypes.HANDLE(hmon), ctypes.byref(info)):
-            return None
-        dm = DEVMODEW()
-        dm.dmSize = ctypes.sizeof(dm)
-        if not u.EnumDisplaySettingsW(info.szDevice, -1, ctypes.byref(dm)):
-            return None
-        hz = int(dm.dmDisplayFrequency)
-        return float(hz) if hz > 1 else None
-    except Exception:  # noqa: BLE001
-        return None

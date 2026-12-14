@@ -62,16 +62,15 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   Přetahuje se za pruh (`pywebview-drag-region` na `#cstrip`, zámek při najetí), poloha x/y + `locked` v `data/layout.json`
   (`counter.note_rect` ji uloží při tiku, `counter_rect` přichytí na monitor), „Reset position“ / nový roh ji maže; okno má vždy
   `WS_EX_NOACTIVATE`, `WS_EX_TRANSPARENT` jen při hře v popředí (`screen.set_counter_style`). Roh se počítá z monitoru posledně
-  viděné hry (`pick_area`), ne z popředního okna. Buňky mají pevné šířky (`item_width`, `strip_size` jen z položek + jazyka + show_tech). Výchozí položky `fps`, `rfps` (vlastní sloupec, štítek RFPS, bez FG = hodnota FPS), `fps_low`; staré výchozí (fps + teploty + zátěž) v `layout.json` se jednou migruje (`items_v`). `FpsHold` drží poslední hodnotu 3 s; `renderCounter` při změně jen hodnot nemění uzly.
-  Volby z overlaye (zapnuto, roh, položky, štítek techniky)
+  viděné hry (`pick_area`), ne z popředního okna. Buňky mají pevné šířky (`item_width`, `strip_size` jen z položek + jazyka). Výchozí položky `fps`, `fps_low`; zrušené id (`rfps`) se z uloženého seznamu zahodí (`counter.migrate_items`, prázdný seznam = výchozí). `FpsHold` drží poslední hodnotu 3 s; `renderCounter` při změně jen hodnot nemění uzly.
+  Volby z overlaye (zapnuto, roh, položky)
   jsou v `data/layout.json` a mají přednost před `[counter]` (`counter.effective`). Při viditelném počítadle běží lehký vzorek každé 2 s.
 - `fps.py` – FPS z **PresentMon 2.6.1** (konzole; `scripts/get_presentmon.py` ji stáhne s kontrolou SHA-256 do git-ignorované
-  `tools/presentmon/`), jen pro hru v popředí; podproces v Job Objectu, jedna ETW relace `UltimateOverlayFps`
-  (`--stop_existing_session`, `--track_pc_latency`). Výstup je CSV v **UTF-16** i přes rouru (čti inkrementálním dekodérem, řádky
-  parsuj modulem `csv`, sloupce podle názvu). Vrstvy generování snímků: `FrameType` (XeSS-FG, AFMF, budoucí FSR-FG), DLSS FG přes PC Latency
-  (`MsBetweenSimulationStart`), Lossless Scaling přes `--process_name <hra> --process_name LosslessScaling.exe` (PID filtr by
-  jména umlčel); skládání vrstev a „real“ vs. zobrazené FPS = `fps.combine`. V name módu je hra VŽDY měřená přes present cadence (ne display sloupec – pod LS je skoro samá 0 → dřív „2“). Když PresentMon řádky LS nevidí, zobrazené FPS = odhad z `Settings.xml` LS (`parse_ls_profile` / `estimate_output`: adaptive = cíl, fixed = real × násobek, strop = obnovovací frekvence; příznak `estimated`, v počítadle `~`); naměřené řádky LS mají přednost. NVIDIA Smooth Motion a FSR 3.0 v enginu nejdou
-  zjistit. DLSS FG a řetěz vrstev nejsou ověřeny naostro.
+  `tools/presentmon/`), jen pro hru v popředí; podproces v Job Objectu, jedna ETW relace `UltimateOverlayFps`. Hra se měří VŽDY přes PID
+  (`--process_id`, nikdy `--process_name` – ztrácel události) a LEHKOU relací (`--no_track_display --no_track_gpu --no_track_input`; plná relace pod
+  Lossless Scaling ztratila skoro všechny události, 14. 12. 2026). FPS = present cadence hry (`MsBetweenPresents`, ~1 s), 1 % low z téhož za 5 s. Generování snímků se
+  záměrně NEDETEKUJE (uživatelské rozhodnutí): s in-game FG číslo zahrnuje generované snímky, s Lossless Scaling je to vlastní rychlost hry, ne škálovaný výstup. Výstup je CSV v **UTF-16** i přes rouru (čti inkrementálním dekodérem, řádky
+  parsuj modulem `csv`, sloupce podle názvu).
   **Past:** ETW relace přežije zabitý PresentMon. Ruční sonda musí mít vlastní `--session_name` a po ní `logman stop <jméno> -ets`;
   `UltimateOverlayFps` nikdy nezastavuj ručně (zbylé relace už jednou zablokovaly živé FPS).
 - `ui/index.html` – celé UI v jednom souboru, bez CDN. Každou sekundu volá `api.snapshot()` (vrací jen připravená data,

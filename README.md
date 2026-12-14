@@ -13,7 +13,7 @@ An optional integration shows the status of the Jarvis local voice assistant. It
 
 ## What's new in 0.2.0
 
-**In-game mini counter.** A small always-on-top strip in a corner of the game's screen with **FPS**, **RFPS** (real FPS) and the
+**In-game mini counter.** A small always-on-top strip in a corner of the game's screen with **FPS** and the
 1 % low - the things the other widgets do not show (CPU / GPU temperature, GPU load and a clock are optional items). It never takes focus and, while a game is in front,
 mouse clicks pass straight through it. It is part of the overlay: **Ctrl+Shift+O** shows and hides it together with
 the other windows (if it is enabled in **Settings**), and you can **drag it with the mouse** and lock it like a section
@@ -23,23 +23,10 @@ window. **Ctrl+Shift+F** stays as an extra on / off switch just for the counter.
 
 - FPS comes from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), measured only for the game in
   the foreground and only while the counter is shown.
-- With frame generation it shows two cells, e.g. `FPS · DLSS FG + LSFG` = `240` and **`RFPS`** = `60`: frames the
-  screen got vs frames the game actually rendered (RFPS has the same label in every language), and which technologies
-  are stacked (the tag can be switched off in Settings). Without frame generation RFPS equals FPS, so the cell never
-  disappears. A `~` before the FPS number (`~165`) means it is **estimated** (see Lossless Scaling below). Layers are never double-counted; if the signals contradict each other only the displayed number is shown.
-
-  | Technology | How it is detected | Verified live |
-  |---|---|---|
-  | AMD AFMF, Intel XeSS-FG | PresentMon `FrameType` | no |
-  | AMD FSR 3 / 4 frame generation | `FrameType` "AMD FSR-FG" - only with a PresentMon build that knows it (2.6.1 does not) and a game / driver that emits the events | no |
-  | NVIDIA DLSS Frame Generation / Multi Frame Generation | Reflex / PC Latency markers (`MsBetweenSimulationStart`) | no |
-  | Lossless Scaling (LSFG), also on top of the above | its own process is measured too when PresentMon sees it (one session, filtered by process name). When it does not (its presents are often invisible), RFPS is the game's own present rate and FPS is **estimated** from the active Lossless Scaling profile in `%LOCALAPPDATA%\Lossless Scaling\Settings.xml` (read only; the game's profile by exe name, else the default one): adaptive mode = its target, a fixed multiplier = RFPS x multiplier, both capped by the monitor's refresh rate; shown with a `~` | no |
-  | NVIDIA Smooth Motion, in-engine frame generation without markers (old FSR 3.0, mods) | **not detectable** - PresentMon only sees the game's own presents, so you get one displayed number | - |
-
-  Only plain FPS (no frame generation) has been verified on a real game so far.
-- The strip never jumps: every cell has a fixed width reserved for its worst case (4-digit FPS, `100°C`, `100%`, the
-  the RFPS cell, the longest technology tag if shown), digits are tabular, and the window size depends only on the
-  items, the language and the tag option, never on the current values.
+- FPS is the rate at which the **game presents its frames** (over about one second); "1 % low" comes from the same
+  data over 5 seconds. Nothing tries to detect frame generation (see *Known limitations*).
+- The strip never jumps: every cell has a fixed width reserved for its worst case (4-digit FPS, `100°C`, `100%`), digits are tabular, and the window size depends only on the
+  items and the language, never on the current values.
 - The counter stays on the monitor of the last game it saw (or at the place you dragged it to); focusing another monitor
   does not move it.
 - English and Czech, with a language switch in the new **Settings** card (gear button in the panel header).
@@ -56,7 +43,7 @@ Full list in [CHANGELOG.md](CHANGELOG.md).
 | **Graphics** | Load and VRAM per GPU; on NVIDIA also temperature, power and fan | Windows performance counters (NVIDIA, AMD, Intel) + NVML |
 | **Network and disk** | Download / upload and read / write rates, extra temperatures | `psutil`, HWiNFO |
 | **Top programs** | What is using the most CPU and memory right now | `psutil` |
-| **In-game counter** | FPS, RFPS (real FPS) and 1 % low (optionally temperatures, GPU load, clock) in a slim always-on-top strip | PresentMon, NVML / HWiNFO |
+| **In-game counter** | FPS and 1 % low (optionally temperatures, GPU load, clock) in a slim always-on-top strip | PresentMon, NVML / HWiNFO |
 | **Jarvis** (optional) | Assistant mode, one Turn on / Turn off button, mute microphone, open Jarvis | Local Jarvis on `127.0.0.1:8765` |
 
 Controls: **Ctrl+Shift+O** show / hide (including the in-game counter when it is enabled), **Ctrl+Shift+F** turn the in-game counter on / off, **Esc** hide, **Space** play / pause. Drag the panel by its top bar; the position
@@ -79,10 +66,9 @@ never take focus. They are visible over borderless-window games, not over exclus
 
 ### In-game counter
 
-A slim strip that stays on screen while you play: **FPS**, **RFPS** and the 1 % low FPS (the defaults). CPU
+A slim strip that stays on screen while you play: **FPS** and the 1 % low FPS (the defaults). CPU
 temperature, GPU temperature, GPU load and a clock are optional items in Settings (the PC performance widget already
-shows the first three). A saved item list equal to the old default (FPS + temperatures + load) is switched to the new
-default once; a list you customised is left alone. A reading that is missing for a moment keeps its last value for
+shows the first three). An item that no longer exists (RFPS) is dropped from a saved list; an empty list becomes the default. A reading that is missing for a moment keeps its last value for
 3 seconds instead of blinking. It is its own always-on-top window that never takes the focus. It is a
 widget of the overlay and behaves like the section windows:
 
@@ -104,15 +90,11 @@ widget of the overlay and behaves like the section windows:
   grabbed and dragged. It never activates, so it does not steal the focus.
 - **Stable size.** Cells have fixed widths (see above), so the strip does not change size or shift as values change.
 
-Frame generation (NVIDIA DLSS FG, AMD AFMF / FSR FG, Intel XeSS-FG) makes the number you see higher than what the
-game really renders. When generated frames are detected the counter shows both: `FPS` `142` and `RFPS` `71`
-(displayed frames, and the frames the game itself rendered; the RFPS cell is always reserved). Without frame generation
-both cells show the same number.
 "1 % low" is the frame rate of the slowest 1 % of the game's own frames over the last 5 seconds.
 
 FPS comes from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) console application, run only while the
 counter is visible **and** a game is in the foreground (the same borderless / fullscreen detection as the click-through
-feature), for that one process. It is restarted when the foreground game changes and stopped otherwise, so it costs
+feature), for that one process (by its PID, with a light session: no display, GPU or input tracking). It is restarted when the foreground game changes and stopped otherwise, so it costs
 nothing outside games. Download it once (it is not bundled; 980 KB, MIT licence, size and SHA-256 are verified and a
 mismatch is refused):
 
@@ -130,15 +112,14 @@ Add-LocalGroupMember -SID S-1-5-32-559 -Member $env:USERNAME
 
 Works over borderless-window and windowed games; like the alerts it does not appear over **exclusive fullscreen**
 (switch the game to borderless / "fullscreen windowed"). A game that fills its monitor is detected automatically; for a
-window that does not, set `any_window = true`. Generated frames are only reported for the techniques PresentMon can
-tell apart (XeSS-FG and AFMF at the moment); with others you see the single displayed number.
+window that does not, set `any_window = true`.
 
 ```toml
 [counter]
 enabled = false                 # "Show the counter": part of the overlay, shown / hidden with Ctrl+Shift+O
 hotkey = "ctrl+shift+f"
 corner = "top-left"             # top-left | top-right | bottom-left | bottom-right
-items = ["fps", "rfps", "fps_low"]   # also "cpu_temp", "gpu_temp", "gpu_load", "clock"
+items = ["fps", "fps_low"]   # also "cpu_temp", "gpu_temp", "gpu_load", "clock"
 opacity = 0.85
 presentmon_path = "tools/presentmon/PresentMon-2.6.1-x64.exe"
 ```
@@ -276,8 +257,10 @@ The tests cover pure logic only (alerts, layout, placement, sensors, bridge); th
 
 - Background monitoring of AMD GPUs is limited; temperatures of AMD / Intel GPUs need HWiNFO.
 - The overlay does not appear over exclusive-fullscreen games (borderless windows work).
-- The in-game counter needs a one-time permission step for FPS (see *In-game counter*), and PresentMon recognises
-  generated frames only for XeSS-FG and AFMF.
+- The in-game counter needs a one-time permission step for FPS (see *In-game counter*).
+- The counter shows the rate the **game presents**; frame generation is not detected. With in-game frame generation
+  (DLSS FG, FSR FG, AFMF, XeSS-FG) that number includes the generated frames; with an external scaler such as Lossless
+  Scaling it is the game's own frame rate, not the scaled output.
 
 ## Credits
 

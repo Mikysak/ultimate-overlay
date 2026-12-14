@@ -104,15 +104,14 @@ class UiConfig:
 
 @dataclass
 class CounterConfig:
-    """The always-visible in-game mini counter (FPS / RFPS / 1 % low from PresentMon; optional temperatures, GPU load, clock)."""
+    """The always-visible in-game mini counter (FPS / 1 % low from PresentMon; optional temperatures, GPU load, clock)."""
     enabled: bool = False  # toggled by `hotkey`; the choice made in the overlay is saved in data/layout.json
     hotkey: str = "ctrl+shift+f"  # toggles only the counter; "" = no hotkey
     corner: str = "top-left"  # top-left | top-right | bottom-left | bottom-right (of the monitor of the game)
-    items: list = field(default_factory=lambda: ["fps", "rfps", "fps_low"])
+    items: list = field(default_factory=lambda: ["fps", "fps_low"])
     opacity: float = 0.85  # 0.2 - 1.0
     presentmon_path: str = "tools/presentmon/PresentMon-2.6.1-x64.exe"  # scripts\\get_presentmon.py downloads it
     any_window: bool = False  # also count the FPS of a windowed (not full-monitor) foreground window
-    show_tech: bool = True  # name the frame-generation technology next to the label (FPS · DLSS FG + LSFG)
 
 
 @dataclass
@@ -187,20 +186,20 @@ def load(path: str | Path | None = None, local: str | Path | None = None) -> Con
 
 
 def _check_counter(cfg: Config) -> None:
-    from .counter import CORNERS, ITEMS, valid_items
+    from .counter import CORNERS, ITEMS, migrate_items, valid_items
     from .hotkeys import parse_hotkey
 
     c = cfg.counter
     if c.corner not in CORNERS:
         raise ValueError(f"counter.corner must be one of {', '.join(CORNERS)}")
-    items = valid_items(c.items)
+    items = valid_items(migrate_items(c.items))
     if items is None:
         raise ValueError(f"counter.items must be a list of: {', '.join(ITEMS)}")
     c.items = items
     if isinstance(c.opacity, bool) or not isinstance(c.opacity, (int, float)) or not 0.2 <= c.opacity <= 1.0:
         raise ValueError("counter.opacity must be a number from 0.2 to 1.0")
-    if not isinstance(c.enabled, bool) or not isinstance(c.any_window, bool) or not isinstance(c.show_tech, bool):
-        raise ValueError("counter.enabled, counter.any_window and counter.show_tech must be true or false")
+    if not isinstance(c.enabled, bool) or not isinstance(c.any_window, bool):
+        raise ValueError("counter.enabled and counter.any_window must be true or false")
     if not isinstance(c.presentmon_path, str) or not c.presentmon_path.strip():
         raise ValueError("counter.presentmon_path must be a path")
     if not isinstance(c.hotkey, str):

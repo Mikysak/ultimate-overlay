@@ -157,10 +157,6 @@ async function runCase(c) {
       if (cells.some((e, i) => e.style.width !== c.counter.items[i].w + "px" || !(c.counter.items[i].w > 0))) problems.push(label + ": counter cell widths = " + ws);
       if (label !== "initial" && !label.startsWith("after") && ws !== c.firstWidths) problems.push(label + ": counter cell widths changed " + c.firstWidths + " -> " + ws);
       if (label === "initial") c.firstWidths = ws;
-      const rfpsCell = cells.find(e => e.querySelector(".cl") && e.querySelector(".cl").textContent === "RFPS");  // same label in EN and CS
-      if (!rfpsCell || rfpsCell.querySelector(".cv").textContent !== c.counter.items.find(i => i.id === "rfps").value) problems.push(label + ": counter RFPS cell missing / wrong");
-      if (/real|re\u00e1ln/.test(txt)) problems.push(label + ": old real sub-slot still shown = " + txt);
-      if (!txt.includes("FPS \u00b7 DLSS FG + LSFG")) problems.push(label + ": counter tech tag = " + txt);
       if (!root.classList.contains("wcounter") && !byId.panel) problems.push(label + ": counter markup");
       // the strip itself is the drag handle while unlocked; the lock control (shown on hover) says what it does, in the active language
       const strings = label.startsWith("after") ? c.other_i18n.strings : c.init.strings;
@@ -171,8 +167,7 @@ async function runCase(c) {
       if ($("cstrip").title !== strings[lk ? "ui.locked.title" : "ui.drag.title"]) problems.push(label + ": counter strip title = " + $("cstrip").title);
     }
     if (!sec) {
-      if ($("ctrcorner").children.length !== 4 || $("ctritems").children.length !== 7) problems.push(label + ": counter settings " + $("ctrcorner").children.length + "/" + $("ctritems").children.length);
-      if ($("ctrtech").checked !== (c.init.counter.show_tech !== false)) problems.push(label + ": counter tech checkbox");
+      if ($("ctrcorner").children.length !== 4 || $("ctritems").children.length !== 6) problems.push(label + ": counter settings " + $("ctrcorner").children.length + "/" + $("ctritems").children.length);
       if ($("ctron").checked !== c.init.counter.enabled) problems.push(label + ": counter checkbox");
       if ($("ctrreset").disabled !== !c.init.counter.moved) problems.push(label + ": reset position button state");
       if (!$("ctrreset").textContent) problems.push(label + ": reset position button text");

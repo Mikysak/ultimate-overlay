@@ -98,7 +98,7 @@ class FakeController:
         self.monitor = monitor
         self.cfg = cfg
         self.sample: dict = {}
-        self.fps = FpsState("ok", FpsReading(142.0, 71.0, 58.0, True, ("dlss", "lsfg")))
+        self.fps = FpsState("ok", FpsReading(142.0, 58.0))
         self.counter = counter_mod.CounterManager(cfg, self.layout, lambda: self.sample, SimpleNamespace(watch_interval=0.0),
                                                   monitor=FpsMonitor("none.exe", runner=lambda args: None))
 
@@ -106,7 +106,7 @@ class FakeController:
         return self.counter.info()
 
     def counter_payload(self, shift: int = 1) -> dict:
-        fps = self.fps if shift else FpsState("ok", FpsReading(143.0, 72.0, 59.0, True, ("dlss", "lsfg")))
+        fps = self.fps if shift else FpsState("ok", FpsReading(143.0, 59.0))
         return counter_mod.payload(self.counter.settings(), fps, self.sample, "14:32")
 
     def language_setting(self) -> str:

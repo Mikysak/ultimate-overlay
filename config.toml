@@ -59,7 +59,7 @@ phone_level = "crit"     # "crit" = only critical, "warn" = warnings too (full V
 enabled = false          # start with the counter showing; the hotkey / the Settings card also toggle it (remembered in data/layout.json)
 hotkey = "ctrl+shift+f"  # shows / hides only the counter, whether or not the overlay is open ("" = no hotkey)
 corner = "top-left"      # top-left | top-right | bottom-left | bottom-right (of the monitor the game is on)
-items = ["fps", "rfps", "fps_low"]   # also: "cpu_temp", "gpu_temp", "gpu_load", "clock" (off by default: PC performance shows them)
+items = ["fps", "fps_low"]   # also: "cpu_temp", "gpu_temp", "gpu_load", "clock" (off by default: PC performance shows them)
 opacity = 0.85           # 0.2 - 1.0
 presentmon_path = "tools/presentmon/PresentMon-2.6.1-x64.exe"   # downloaded by scripts\get_presentmon.py
 # any_window = false     # true: also count FPS of a windowed foreground window (default: only a game that fills its monitor)

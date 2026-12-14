@@ -188,9 +188,9 @@ class Api:
     def counter_info(self) -> dict:
         return self._ctl.counter_info()
 
-    def counter_set(self, enabled: Any = None, corner: Any = None, items: Any = None, show_tech: Any = None) -> dict:
+    def counter_set(self, enabled: Any = None, corner: Any = None, items: Any = None) -> dict:
         """The counter card in Settings: show / hide, corner, items (saved in data/layout.json)."""
-        ok = self._ctl.counter_apply(enabled, corner, items, show_tech)
+        ok = self._ctl.counter_apply(enabled, corner, items)
         return {"ok": ok, "counter": self._ctl.counter_info()}
 
     def counter_lock(self, locked: Any) -> dict:
@@ -344,10 +344,10 @@ class Controller:
     def counter_payload(self) -> dict:
         return self.counter.current()
 
-    def counter_apply(self, enabled: Any, corner: Any, items: Any, show_tech: Any = None) -> bool:  # pragma: no cover - GUI
+    def counter_apply(self, enabled: Any, corner: Any, items: Any) -> bool:  # pragma: no cover - GUI
         if enabled is True:
             self._ensure_counter_window()
-        return self.counter.apply_settings(enabled, corner, items, show_tech)
+        return self.counter.apply_settings(enabled, corner, items)
 
     def toggle_counter(self) -> None:  # pragma: no cover - GUI
         """The counter hotkey: switches the counter on / off, independent of the overlay (works while it is hidden)."""

@@ -41,7 +41,7 @@ def write(tmp_path, body: str):
 def test_config_defaults_and_validation(tmp_path):
     c = write(tmp_path, "").counter
     assert (c.enabled, c.hotkey, c.corner, c.opacity) == (False, "ctrl+shift+f", "top-left", 0.85)
-    assert c.items == ["fps", "rfps", "fps_low"] and c.presentmon_path.endswith("PresentMon-2.6.1-x64.exe")
+    assert c.items == ["fps", "fps_low"] and c.presentmon_path.endswith("PresentMon-2.6.1-x64.exe")
     ok = write(tmp_path, '[counter]\nenabled = true\ncorner = "bottom-right"\nitems = ["clock", "fps"]\nopacity = 1\nhotkey = ""\n')
     assert ok.counter.items == ["fps", "clock"] and ok.counter.hotkey == ""
     for bad in ('corner = "centre"', 'items = ["fps", "temperature"]', 'items = "fps"', "opacity = 0.05", "opacity = 2",
@@ -53,8 +53,7 @@ def test_config_defaults_and_validation(tmp_path):
 
 def test_effective_settings_prefer_the_saved_choice():
     cfg = Config().counter
-    assert counter.effective(cfg, {}) == {"enabled": False, "corner": "top-left", "items": cfg.items, "opacity": 0.85,
-                                          "show_tech": True}
+    assert counter.effective(cfg, {}) == {"enabled": False, "corner": "top-left", "items": cfg.items, "opacity": 0.85}
     got = counter.effective(cfg, {"enabled": True, "corner": "top-right", "items": ["clock"]})
     assert got["enabled"] is True and got["corner"] == "top-right" and got["items"] == ["clock"]
 
@@ -65,7 +64,7 @@ def test_layout_persists_counter_choices(tmp_path):
     assert lay.counter == {}
     assert lay.set_counter(enabled=True, corner="top-right", items=["clock", "fps"]) and lay.save()
     again = Layout(tmp_path / "l.json").load()
-    assert again.counter == {"enabled": True, "corner": "top-right", "items": ["fps", "clock"], "items_v": counter.ITEMS_VERSION}
+    assert again.counter == {"enabled": True, "corner": "top-right", "items": ["fps", "clock"]}
     assert not lay.set_counter(enabled="yes") and not lay.set_counter(corner="x") and not lay.set_counter(items=["x"])
     assert lay.counter["corner"] == "top-right"  # a refused change leaves everything as it was
     (tmp_path / "bad.json").write_text(json.dumps({"counter": {"enabled": 1, "corner": "x", "items": ["zz"]}}))
@@ -80,22 +79,15 @@ def test_counter_is_a_page_but_not_a_layout_section():
 
 # --- texts
 def test_fps_item_variants():
-    plain = FpsState("ok", FpsReading(142.4, None, 100.0, False))
-    assert texts(["fps"], plain)["fps"] == ("FPS", "142")
-    fg = FpsState("ok", FpsReading(142.4, 71.2, 58.0, True))
-    assert texts(["fps"], fg)["fps"] == ("FPS · FG", "142")  # generation seen, technology unknown
-    assert "sub" not in counter.fps_item(fg)  # no "real N" sub-slot any more: RFPS is its own cell
-    assert texts(["rfps"], fg)["rfps"] == ("RFPS", "71")
-    assert texts(["rfps"], plain)["rfps"] == ("RFPS", "142")  # without frame generation RFPS = FPS: the cell never goes away
-    assert texts(["rfps"], FpsState("off"))["rfps"] == ("RFPS", "–")
-    big = counter.fps_item(FpsState("ok", FpsReading(123456.0, 5000.0, 99999.0, True)))
+    st = FpsState("ok", FpsReading(142.4, 58.0))
+    assert texts(["fps"], st)["fps"] == ("FPS", "142")
+    assert texts(["fps_low"], st)["fps_low"] == ("1% low", "58")
+    big = counter.fps_item(FpsState("ok", FpsReading(123456.0, 99999.0)))
     assert big["value"] == "9999"  # never wider than the reserved digits
-    est = FpsState("ok", FpsReading(165.0, 102.0, None, True, ("lsfg",), True))
-    assert texts(["fps", "rfps"], est) == {"fps": ("FPS · LSFG", "~165"), "rfps": ("RFPS", "102")}
     assert texts(["fps"], FpsState("off"))["fps"] == ("FPS", "–")
     assert texts(["fps"], FpsState("ok"))["fps"] == ("FPS", "–")  # running, nothing presented yet
-    assert texts(["fps_low"], fg)["fps_low"] == ("1% low", "58")
     assert texts(["fps_low"], FpsState("off"))["fps_low"][1] == "–"
+    assert "rfps" not in counter.ITEMS
 
 
 def test_permission_and_missing_states_are_localized():
@@ -120,8 +112,6 @@ def test_sensor_items_use_the_main_gpu_and_survive_missing_data():
 def test_czech_labels():
     i18n.load("cs")
     assert texts(["gpu_load"], FpsState("off"))["gpu_load"][0] == "Zátěž GPU"
-    fg = FpsState("ok", FpsReading(142.0, 71.0, None, True))
-    assert texts(["rfps"], fg)["rfps"] == ("RFPS", "71")  # an acronym: the same label in every language
 
 
 # --- geometry
@@ -140,32 +130,30 @@ def test_strip_size_depends_on_the_items_only_never_on_the_readings():
     one, many = counter.strip_size(["fps"]), counter.strip_size(all_items)
     assert many[0] > one[0] > 60 and many[1] == counter.HEIGHT == one[1]
     assert counter.strip_size(["clock", "fps"]) == counter.strip_size(["fps", "clock"])  # order does not matter
-    # a long sequence of changing readings (FG on / off, 1 -> 4 digits, missing sensors, warnings): the size never moves
+    # a long sequence of changing readings (1 -> 4 digits, missing sensors, warnings): the size never moves
     sizes, widths = set(), set()
     readings = [FpsState("off"), FpsState("permission"), FpsState("missing"), FpsState("ok"),
-                FpsState("ok", FpsReading(7.0, None, 3.0, False)), FpsState("ok", FpsReading(142.0, 71.0, 58.0, True)),
-                FpsState("ok", FpsReading(1000.0, 999.0, 888.0, True, ("dlss", "lsfg"))),
-                FpsState("ok", FpsReading(99999.0, 99999.0, None, True, ("fsr", "afmf"))), FpsState("ok", FpsReading(0.0, 0.0, 0.0, True))]
+                FpsState("ok", FpsReading(7.0, 3.0)), FpsState("ok", FpsReading(142.0, 58.0)),
+                FpsState("ok", FpsReading(1000.0, 888.0)), FpsState("ok", FpsReading(99999.0, None)),
+                FpsState("ok", FpsReading(0.0, 0.0))]
     samples = [None, {}, SAMPLE, {"cpu": {"temp_c": 100.4}, "gpus": [{"percent": 100, "temp_c": 100, "mem_total_mb": 1}]},
                {"cpu": {"temp_c": 5}, "gpus": [{"percent": 0, "temp_c": 9, "mem_total_mb": 1}]}]
-    for tech in (True, False):
-        for fps in readings:
-            for smp in samples:
-                for clock in ("00:00", "23:59", "9:05"):
-                    rowset = counter.build_items(all_items, fps, smp, clock, tech)
-                    sizes.add((tech, counter.strip_size([r["id"] for r in rowset], tech)))
-                    widths.add((tech, tuple(r["w"] for r in rowset)))
-                    assert all(len(r["value"]) <= 5 or r.get("wrap") for r in rowset)
-    assert len(sizes) == 2 and len(widths) == 2  # one size / one set of cell widths per show_tech value, whatever the readings
-    assert counter.strip_size(all_items, True)[0] > counter.strip_size(all_items, False)[0]  # the tag slot is reserved only when shown
-    assert sum(r["w"] for r in counter.build_items(all_items, FpsState("off"), None, "", True)) + 20 == many[0]
+    for fps in readings:
+        for smp in samples:
+            for clock in ("00:00", "23:59", "9:05"):
+                rowset = counter.build_items(all_items, fps, smp, clock)
+                sizes.add(counter.strip_size([r["id"] for r in rowset]))
+                widths.add(tuple(r["w"] for r in rowset))
+                assert all(len(r["value"]) <= 5 or r.get("wrap") for r in rowset)
+    assert len(sizes) == 1 and len(widths) == 1  # one size / one set of cell widths, whatever the readings
+    assert sum(r["w"] for r in counter.build_items(all_items, FpsState("off"), None, "")) + 20 == many[0]
 
 
 def test_cell_widths_follow_the_language_not_the_values():
     i18n.load("en")
-    en = counter.strip_size(["fps", "gpu_load"], False)
+    en = counter.strip_size(["fps", "gpu_load"])
     i18n.load("cs")
-    cs = counter.strip_size(["fps", "gpu_load"], False)
+    cs = counter.strip_size(["fps", "gpu_load"])
     i18n.load("en")
     assert cs[0] != en[0]  # "reálné" / "Zátěž GPU" need more room than "real" / "GPU load"
     assert counter.item_width("clock") == counter.item_width("clock") and counter.item_width("cpu_temp") >= 5 * counter.CHAR_PX
@@ -212,15 +200,15 @@ def test_manager_applies_valid_settings_only(tmp_path):
 
 
 def test_payload_shape():
-    p = counter.payload(counter.effective(Config().counter, {}), FpsState("ok", FpsReading(60, None, None, False)),
+    p = counter.payload(counter.effective(Config().counter, {}), FpsState("ok", FpsReading(60, None)),
                         SAMPLE, "10:00")
-    assert [i["id"] for i in p["items"]] == ["fps", "rfps", "fps_low"] and p["opacity"] == 0.85
+    assert [i["id"] for i in p["items"]] == ["fps", "fps_low"] and p["opacity"] == 0.85
 
 
 # --- locale keys of the counter exist in every language
 def test_counter_locale_keys_in_every_language():
     base = {k for k in json.loads((i18n.LOCALES_DIR / "en.json").read_text(encoding="utf-8")) if "counter" in k}
-    assert {"counter.fps.permission", "counter.rfps", "ui.counter.show"} <= base
+    assert {"counter.fps.permission", "ui.counter.show"} <= base
     for lang in i18n.available():
         got = {k for k in json.loads((i18n.LOCALES_DIR / f"{lang}.json").read_text(encoding="utf-8")) if "counter" in k}
         assert got == base, lang
@@ -266,66 +254,36 @@ def test_download_refuses_a_wrong_file_and_accepts_the_right_one(tmp_path, monke
     assert mod.download(target, opener=lambda *a, **k: pytest.fail("already there")) == target  # no second download
 
 
-# --- technology tag, stacking, the setting
-def test_tech_tag_text_and_the_setting_to_hide_it():
-    stacked = FpsState("ok", FpsReading(240.0, 60.0, None, True, ("dlss", "lsfg")))
-    assert texts(["fps"], stacked)["fps"] == ("FPS · DLSS FG + LSFG", "240")
-    for techs, tag in ((("fsr",), "FSR FG"), (("xess",), "XeSS FG"), (("afmf",), "AFMF"), (("smooth",), "Smooth Motion"),
-                       (("fsr", "afmf"), "FSR FG + AFMF"), ((), "FG")):
-        got = counter.fps_item(FpsState("ok", FpsReading(120, 60, None, True, techs)))
-        assert got["label"] == "FPS · " + tag
-    hidden = counter.fps_item(FpsState("ok", FpsReading(240, 60, None, True, ("dlss", "lsfg"))), show_tech=False)
-    assert hidden == {"id": "fps", "label": "FPS", "value": "240"}
-    plain = counter.fps_item(FpsState("ok", FpsReading(142, None, None, False)))
-    assert plain["label"] == "FPS" and plain["value"] == "142"  # no generation: no tag
-    i18n.load("cs")
-    assert counter.rfps_item(FpsState("ok", FpsReading(240, 60, None, True, ("afmf",))))["label"] == "RFPS"
-    i18n.load("en")
+# --- no frame-generation detection, removed items
+def test_frame_generation_and_lossless_scaling_parts_are_gone():
+    from ultimate_overlay import fps
+
+    for name in ("combine", "combine_estimated", "LsSettings", "LsProfile", "estimate_output", "LS_EXE", "TECH_LABELS",
+                 "Frame"):
+        assert not hasattr(fps, name), name
+    for name in ("LosslessProbe", "LsDebounce", "tech_tag", "rfps_item"):
+        assert not hasattr(counter, name), name
+    assert not hasattr(FpsMonitor, "set_lite") and not hasattr(FpsMonitor, "set_ls_active")
+    assert not hasattr(Config().counter, "show_tech")
+    assert set(FpsReading.__dataclass_fields__) == {"fps", "low1"}
 
 
-def test_tag_widens_the_strip_and_payload_honours_the_setting():
-    s = counter.effective(Config().counter, {})
-    fg = FpsState("ok", FpsReading(240.0, 60.0, None, True, ("dlss", "lsfg")))
-    on = counter.payload(s, fg, SAMPLE, "10:00")
-    off = counter.payload({**s, "show_tech": False}, fg, SAMPLE, "10:00")
-    assert on["items"][0]["label"] == "FPS · DLSS FG + LSFG" and off["items"][0]["label"] == "FPS"
-    assert counter.strip_size(s["items"], True)[0] > counter.strip_size(s["items"], False)[0]
+def test_removed_item_ids_are_dropped_from_the_saved_layout(tmp_path):
+    f = tmp_path / "l.json"
+    f.write_text(json.dumps({"counter": {"items": ["fps", "rfps", "fps_low", "show_tech"], "show_tech": True}}))
+    assert Layout(f).load().counter == {}  # an unknown id still invalidates the list, as before
+    f.write_text(json.dumps({"counter": {"items": ["fps", "rfps", "fps_low"], "show_tech": False, "items_v": 2}}))
+    assert Layout(f).load().counter == {"items": ["fps", "fps_low"]}
+    f.write_text(json.dumps({"counter": {"items": ["rfps"], "corner": "top-right"}}))
+    assert Layout(f).load().counter == {"items": list(counter.DEFAULT_ITEMS), "corner": "top-right"}  # empty -> default
+    f.write_text(json.dumps({"counter": {"items": []}}))
+    assert Layout(f).load().counter == {"items": []}  # an empty list the user chose stays empty
+    assert counter.migrate_items("x") is None and counter.migrate_items([1]) is None
 
 
-def test_show_tech_setting_validated_persisted_and_configured(tmp_path):
-    lay = Layout(tmp_path / "l.json")
-    assert lay.set_counter(show_tech=False) and lay.save()
-    assert Layout(tmp_path / "l.json").load().counter == {"show_tech": False}
-    assert not lay.set_counter(show_tech="no") and lay.counter["show_tech"] is False
-    assert counter.effective(Config().counter, lay.counter)["show_tech"] is False
-    assert write(tmp_path, "").counter.show_tech is True
-    assert write(tmp_path, "[counter]\nshow_tech = false\n").counter.show_tech is False
-    with pytest.raises(ValueError):
-        write(tmp_path, "[counter]\nshow_tech = 1\n")
-    mgr, _, _ = manager(tmp_path)
-    assert mgr.apply_settings(show_tech=False) and mgr.info()["show_tech"] is False
-
-
-def test_lossless_probe_needs_a_covering_window_of_the_right_process():
-    clock = [0.0]
-    names = {10: "game.exe", 20: "LosslessScaling.exe", 30: "chrome.exe"}
-    seen = []
-
-    def windows(mon):
-        seen.append(mon)
-        return {10, 30} if mon == "m1" else {10, 20}
-
-    probe = counter.LosslessProbe(3.0, lambda: clock[0], windows, lambda pid: names.get(pid, ""))
-    assert probe.active("m1") is False and probe.active("m2") is True  # another monitor: asked again
-    assert probe.active("m2") is True and len(seen) == 2  # cached for `period`
-    clock[0] = 3.5
-    assert probe.active("m2") is True and len(seen) == 3
-    assert probe.is_lossless(20) and not probe.is_lossless(10)
-
-    def boom(_mon):
-        raise OSError("x")
-
-    assert counter.LosslessProbe(3.0, lambda: 0.0, boom, lambda p: "").active("m") is False
+def test_old_config_items_with_rfps_still_load(tmp_path):
+    assert write(tmp_path, '[counter]\nitems = ["fps", "rfps", "fps_low"]\n').counter.items == ["fps", "fps_low"]
+    assert write(tmp_path, '[counter]\nitems = ["rfps"]\n').counter.items == list(counter.DEFAULT_ITEMS)
 
 
 def test_covers_geometry():
@@ -489,44 +447,25 @@ def test_a_forgotten_monitor_falls_back_and_the_saved_position_ignores_the_foreg
 
 # --- defaults, migration, no blinking
 def test_default_items_are_what_other_widgets_do_not_show():
-    assert counter.DEFAULT_ITEMS == ("fps", "rfps", "fps_low") and Config().counter.items == list(counter.DEFAULT_ITEMS)
+    assert counter.DEFAULT_ITEMS == ("fps", "fps_low") and Config().counter.items == list(counter.DEFAULT_ITEMS)
     assert {"cpu_temp", "gpu_temp", "gpu_load", "clock"} <= set(counter.ITEMS)  # still available in Settings
-
-
-def test_old_default_item_list_is_migrated_once(tmp_path):
-    f = tmp_path / "l.json"
-    f.write_text(json.dumps({"counter": {"items": ["fps", "cpu_temp", "gpu_temp", "gpu_load"]}}))
-    assert Layout(f).load().counter["items"] == ["fps", "rfps", "fps_low"]
-    f.write_text(json.dumps({"counter": {"items": ["fps", "gpu_temp"]}}))  # customised: untouched
-    assert Layout(f).load().counter["items"] == ["fps", "gpu_temp"]
-    lay = Layout(f).load()  # the user picks the old set again later: already migrated once, so it stays
-    assert lay.set_counter(items=["fps", "cpu_temp", "gpu_temp", "gpu_load"]) and lay.save()
-    assert Layout(f).load().counter["items"] == ["fps", "cpu_temp", "gpu_temp", "gpu_load"]
-
-
-def test_rfps_cell_has_a_fixed_width_in_both_languages():
-    for lang in ("en", "cs"):
-        i18n.load(lang)
-        assert counter.item_width("rfps") >= counter.FPS_DIGITS * counter.CHAR_PX + counter.PAD_PX
-    i18n.load("en")
-    assert counter.strip_size(["fps", "rfps"]) == counter.strip_size(["rfps", "fps"])
 
 
 def test_fps_hold_keeps_the_last_value_through_gaps():
     hold = counter.FpsHold(3.0)
-    good = FpsState("ok", FpsReading(100.0, None, 60.0, False))
+    good = FpsState("ok", FpsReading(100.0, 60.0))
     gaps = [FpsState("ok"), FpsState("starting"), FpsState("error")]
     shown = [hold.update(good, 0.0)]
     for i, state in enumerate(gaps * 2):  # occasional missing readings, never two different outputs in a row
         shown.append(hold.update(state, 0.4 * (i + 1)))
-    assert all(x.reading.displayed == 100.0 for x in shown)
-    fresh = FpsState("ok", FpsReading(90.0, None, None, False))
-    assert hold.update(fresh, 2.9).reading.displayed == 90.0
-    assert hold.update(FpsState("ok"), 5.0).reading.displayed == 90.0  # within the grace period
-    assert hold.update(FpsState("ok"), 6.0).reading.displayed is None  # after it: the dash
+    assert all(x.reading.fps == 100.0 for x in shown)
+    fresh = FpsState("ok", FpsReading(90.0, None))
+    assert hold.update(fresh, 2.9).reading.fps == 90.0
+    assert hold.update(FpsState("ok"), 5.0).reading.fps == 90.0  # within the grace period
+    assert hold.update(FpsState("ok"), 6.0).reading.fps is None  # after it: the dash
     assert hold.update(FpsState("permission"), 6.1).status == "permission"  # a real problem shows at once
     hold.update(fresh, 7.0)
-    assert hold.update(FpsState("off"), 7.1).status == "off" and hold.update(FpsState("ok"), 7.2).reading.displayed is None
+    assert hold.update(FpsState("off"), 7.1).status == "off" and hold.update(FpsState("ok"), 7.2).reading.fps is None
 
 
 def _tracker(alive: dict):
@@ -539,7 +478,7 @@ def _tracker(alive: dict):
     return counter.GameTracker(visible), calls
 
 
-def test_game_kept_when_focus_moves_to_another_monitor_or_ls_covers_it():
+def test_game_kept_when_focus_moves_to_another_monitor_():
     tr, _ = _tracker({10: True})
     mon = (-2560, 0, 0, 1440)
     assert tr.update((10, mon, True)) == (10, mon)
@@ -566,32 +505,6 @@ def test_visibility_probe_error_keeps_the_game():
     tr = counter.GameTracker(boom)
     tr.update((10, "m", True))
     assert tr.update(None) == (10, "m")
-
-
-def test_ls_debounce_does_not_flap_and_does_not_restart_presentmon():
-    from ultimate_overlay.fps import FpsMonitor
-    from tests.test_fps import Runner, Clock
-
-    clock = [0.0]
-    deb = counter.LsDebounce(6.0, lambda: clock[0])
-    assert deb.value(10, True) is True  # first answer taken
-    clock[0] = 1.0
-    assert deb.value(10, False) is True  # a one-off miss
-    clock[0] = 2.0
-    assert deb.value(10, True) is True
-    clock[0] = 3.0
-    assert deb.value(10, False) is True
-    clock[0] = 8.0
-    assert deb.value(10, False) is True  # candidate since 3.0: 5 s, not yet
-    clock[0] = 10.0
-    assert deb.value(10, False) is False  # 7 s: flips
-    # stable input: PresentMon is started exactly once
-    runner = Runner()
-    mon = FpsMonitor("pm.exe", runner=runner, clock=Clock())
-    for _ in range(10):
-        mon.set_target(10, "g.exe", ("LosslessScaling.exe",))
-    assert len(runner.calls) == 1
-    mon.stop()
 
 
 def test_pick_mostly_covers():
