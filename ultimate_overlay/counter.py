@@ -294,8 +294,12 @@ class GameTracker:
     matter: the game's own window is still visible) - the user may click on another monitor. Another game in the
     foreground replaces it; a closed / minimised / hidden game is dropped."""
 
-    def __init__(self, visible: Callable[[int, Any, bool], bool]) -> None:
+    def __init__(self, visible: Callable[[int, Any, bool], bool], clock: Callable[[], float] = time.monotonic,
+                 switch_after: float = 3.0) -> None:
         self._visible = visible
+        self._clock, self.switch_after = clock, switch_after
+        self._cand: int | None = None
+        self._cand_at = 0.0
         self.pid: int | None = None
         self.monitor: Any = None
         self.cover = True
@@ -304,8 +308,20 @@ class GameTracker:
         """`foreground` = (pid, monitor, covers_monitor) of a game in front now, or None. Returns (pid, monitor) of the
         game to measure, or None."""
         if foreground is not None:
-            self.pid, self.monitor, self.cover = foreground
-        elif self.pid is not None:
+            if self.pid is not None and foreground[0] != self.pid:
+                # another full-screen window must stay in front for a while before it replaces the game (a screenshot
+                # tool / overlay flashing up must not restart PresentMon on a different process)
+                now = self._clock()
+                if self._cand != foreground[0]:
+                    self._cand, self._cand_at = foreground[0], now
+                if now - self._cand_at < self.switch_after:
+                    foreground = None
+            if foreground is not None:
+                self.pid, self.monitor, self.cover = foreground
+                self._cand = None
+        else:
+            self._cand = None
+        if foreground is None and self.pid is not None:
             try:
                 alive = self._visible(self.pid, self.monitor, self.cover)
             except Exception:  # noqa: BLE001

@@ -550,6 +550,7 @@ def test_game_kept_when_focus_moves_to_another_monitor_or_ls_covers_it():
 def test_game_dropped_when_minimised_or_gone_and_switched_for_another_game():
     alive = {10: True, 11: True}
     tr, _ = _tracker(alive)
+    tr.switch_after = 0.0  # the switch delay has its own test
     mon = (-2560, 0, 0, 1440)
     tr.update((10, mon, True))
     assert tr.update((11, (0, 0, 2560, 1440), True)) == (11, (0, 0, 2560, 1440))  # another game in front
@@ -599,3 +600,25 @@ def test_pick_mostly_covers():
     mon = (-2560, 0, 0, 1440)
     assert mostly_covers((-2560, 0, 0, 1440), mon) and mostly_covers((-2560, 0, 0, 1400), mon)
     assert not mostly_covers((100, 100, 900, 700), mon) and not mostly_covers(None, mon)
+
+
+def test_tracker_ignores_a_fullscreen_window_flashing_up_briefly():
+    from ultimate_overlay.counter import GameTracker
+    now = [0.0]
+    tr = GameTracker(lambda pid, mon, cover: True, clock=lambda: now[0], switch_after=3.0)
+    assert tr.update((100, "m1", True)) == (100, "m1")
+    now[0] = 1.0
+    assert tr.update((200, "m1", True)) == (100, "m1")  # a snipping overlay / short fullscreen: game kept
+    now[0] = 2.0
+    assert tr.update(None) == (100, "m1")
+    now[0] = 3.0
+    assert tr.update((200, "m1", True)) == (100, "m1")  # seen again, the 3 s start now
+    now[0] = 6.5
+    assert tr.update((200, "m1", True)) == (200, "m1")  # stayed in front: switched
+
+
+def test_snipping_overlay_is_not_a_game():
+    from ultimate_overlay import screen
+    mon = (0, 0, 2560, 1440)
+    assert not screen.is_game_window(mon, mon, "Windows.UI.Core.CoreWindow", 5, 1)
+    assert screen.is_game_window(mon, mon, "UnityWndClass", 5, 1)

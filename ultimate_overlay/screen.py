@@ -146,7 +146,10 @@ def round_window(hwnd: int, border: int = 0x00806F1F) -> bool:  # pragma: no cov
 
 # --- click-through while a game is in the foreground
 WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_NOACTIVATE = 0x80000, 0x20, 0x08000000
-SHELL_CLASSES = frozenset({"Progman", "WorkerW", "Shell_TrayWnd"})
+# Full-screen windows that are not games: desktop / shell, the snipping overlay (Win+Shift+S - a screenshot of the
+# counter once switched the measured "game" and showed 0 FPS), task switcher, lock / start / search hosts.
+SHELL_CLASSES = frozenset({"Progman", "WorkerW", "Shell_TrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow",
+                           "MultitaskingViewFrame", "ForegroundStaging", "LockScreenControllerProxyWindow"})
 
 
 def is_game_window(rect: Rect | None, monitor: Rect | None, class_name: str, pid: int, own_pid: int) -> bool:
