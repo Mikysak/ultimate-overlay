@@ -622,3 +622,22 @@ def test_live_case_game_119_under_adaptive_ls_165_shows_fps_165_rfps_119():
     assert cells["fps"]["value"] == "~165" and "LSFG" in cells["fps"]["label"]
     assert cells["rfps"]["value"] == "119"
     mon.stop()
+
+
+def test_pid_mode_under_lossless_scaling_uses_present_cadence_and_the_profile():
+    """14. 12. 2026 live: the game is measured by PID; while LS scales it the display column is mostly 0."""
+    runner, clock = Runner(), Clock()
+    mon = FpsMonitor("pm.exe", runner=runner, clock=clock)
+    mon.set_target(28020, None, (), lambda: fps.LsProfile(True, target=165.0), lambda: 165.0)
+    assert "--process_id" in runner.calls[0]
+    mon.set_ls_active(True)
+    p = runner.procs[0]
+    p.push_bom()
+    p.push(HEADER + "\r\n" + "\r\n".join(game_rows(119, display_na=True)) + "\r\n")
+    wait_for(lambda: mon.state().reading.estimated)
+    r = mon.state().reading
+    assert r.displayed == pytest.approx(165.0, abs=1.0) and r.real == pytest.approx(119.0, abs=2.0) and r.techs == ("lsfg",)
+    mon.set_ls_active(False)  # LS not scaling now (game unfocused): the game's own rate, no restart
+    r = mon.state().reading
+    assert not r.estimated and r.displayed == pytest.approx(119.0, abs=2.0) and len(runner.calls) == 1
+    mon.stop()

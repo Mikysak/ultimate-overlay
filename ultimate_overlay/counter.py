@@ -17,6 +17,7 @@ from .i18n import t
 from .layout import clamp_to_monitors
 
 log = logging.getLogger(__name__)
+ROOT_DIR = Path(__file__).resolve().parent.parent
 
 ITEMS = ("fps", "rfps", "fps_low", "cpu_temp", "gpu_temp", "gpu_load", "clock")  # also the order on the strip
 DEFAULT_ITEMS = ("fps", "rfps", "fps_low")  # what the other widgets do not show (temperatures / load are in "PC performance")
@@ -592,18 +593,25 @@ class CounterManager:
             self.fps.set_target(None)
         else:
             target, game_mon = cur
-            name, ls = None, ()
-            # 14. 12. 2026 live: switching PresentMon between PID and name mode whenever Lossless Scaling's window came
-            # and went (it hides when the game loses focus) restarted it and showed ~0 FPS for seconds. Now the name
-            # filter is used for as long as Lossless Scaling RUNS, and only the "scaling now" flag follows its window.
-            if self._ls_running():
-                name = self._game_name(target)
-                ls = (LS_EXE,) if name else ()
-            self.fps.set_target(target, name, ls, (lambda n=name: self._ls_settings.profile(n or "")) if ls else None,
-                                (lambda m=game_mon: screen.refresh_rate(m)) if ls else None)
-            self.fps.set_ls_active(bool(ls) and self._probe.active(game_mon))
+            # 14. 12. 2026 live diagnostics: the name filter (`--process_name`) lost most of the game's presents while
+            # Lossless Scaling scaled it (real FPS 0.3-6 instead of ~119; an unelevated session cannot always resolve
+            # process names), and switching filters restarted PresentMon. The game is therefore ALWAYS measured by its
+            # PID (stable ~119 in every probe); Lossless Scaling's output comes from its profile (PresentMon never saw
+            # its presents anyway) and only the "scaling now" flag follows its window - no restart.
+            running = self._ls_running()
+            name = self._game_name(target) if running else None
+            self.fps.set_target(target, None, (), (lambda n=name: self._ls_settings.profile(n or "")) if running else None,
+                                (lambda m=game_mon: screen.refresh_rate(m)) if running else None)
+            self.fps.set_ls_active(running and self._probe.active(game_mon))
         s = self.settings()
-        data = payload(s, self._hold.update(self.fps.state(), time.monotonic()), self._sample(), time.strftime("%H:%M"))
+        raw = self.fps.state()
+        held = self._hold.update(raw, time.monotonic())
+        if (ROOT_DIR / "data" / "fps_debug").exists():  # diagnostics: one line per tick while the flag file exists
+            log.info("FPSDBG target=%s fg_pid=%s ls_run=%s ls_active=%s raw=%s/%s/%s est=%s tags=%s shown=%s/%s",
+                     self.fps.target(), pid, self._ls_run, getattr(self.fps, "_ls_active", None), raw.status,
+                     raw.reading.displayed, raw.reading.real, raw.reading.estimated, raw.reading.techs,
+                     held.reading.displayed, held.reading.real)
+        data = payload(s, held, self._sample(), time.strftime("%H:%M"))
         with self._lock:
             self._payload = data
         if self.fps.target() is None:

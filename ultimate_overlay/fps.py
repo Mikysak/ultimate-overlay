@@ -598,8 +598,24 @@ class FpsMonitor:
                 return FpsState(status, FpsReading())
             now = self._clock()
             if not self._names:
+                present = self._agg.reading(now, "present")
+                if getattr(self, "_ls_active", False) and self._ls_profile is not None:
+                    # Lossless Scaling scales the game: its display column says nothing (mostly 0 under LS' window),
+                    # the present cadence is the real FPS, the output is estimated from the LS profile
+                    try:
+                        profile = self._ls_profile()
+                        refresh = self._refresh() if self._refresh else None
+                    except Exception:  # noqa: BLE001
+                        profile, refresh = None, None
+                    out = combine_estimated(present, profile, refresh)
+                    self._log_mode("pid", False, out.estimated)
+                    return FpsState(status, out)
+                shown = self._agg.reading(now)
+                if shown.displayed is None or (present.displayed and shown.displayed < 0.6 * present.displayed
+                                               and not shown.generated):
+                    shown = present  # display column mostly 0 (composed under another window): the present cadence
                 self._log_mode("pid", False)
-                return FpsState(status, self._agg.reading(now))
+                return FpsState(status, shown)
             game = self._agg.reading(now, "present")  # the game's own presents: real FPS, whatever LS does
             if not getattr(self, "_ls_active", True):  # unknown = scaling (the name filter implies it)
                 # Lossless Scaling runs but is not scaling the game now: the game's own picture. Its display column can
