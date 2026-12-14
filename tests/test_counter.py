@@ -40,7 +40,7 @@ def write(tmp_path, body: str):
 
 def test_config_defaults_and_validation(tmp_path):
     c = write(tmp_path, "").counter
-    assert (c.enabled, c.hotkey, c.corner, c.opacity) == (False, "ctrl+shift+f", "top-left", 0.85)
+    assert (c.enabled, c.hotkey, c.corner, c.opacity) == (False, "", "top-left", 0.85)
     assert c.items == ["fps", "fps_low"] and c.presentmon_path.endswith("PresentMon-2.6.1-x64.exe")
     ok = write(tmp_path, '[counter]\nenabled = true\ncorner = "bottom-right"\nitems = ["clock", "fps"]\nopacity = 1\nhotkey = ""\n')
     assert ok.counter.items == ["fps", "clock"] and ok.counter.hotkey == ""

@@ -58,7 +58,7 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
 - `counter.py` – herní mini počítadlo (FPS, teploty, zátěž GPU): vlastní okno `?section=counter` (není sekce rozložení – bez
   zámku a slotu; v `layout.PAGE_SECTIONS`), nebere fokus a propouští kliknutí; velikost okna z obsahu = `strip_size`.
   Počítadlo je součást overlaye: hlavní zkratka ho zobrazí / skryje s ostatními okny (`set_overlay_visible`; zobrazené jen když je `enabled`);
-  Ctrl+Shift+F (`[counter] hotkey`, nesmí kolidovat s panelem) je extra přepínač `enabled` (zobrazené → vypne, skryté → zapne a ukáže).
+  Volitelná zkratka `[counter] hotkey` (výchozí žádná – Ctrl+Shift+F ho ve hře omylem vypínalo; nesmí kolidovat s panelem) je extra přepínač `enabled` (zobrazené → vypne, skryté → zapne a ukáže).
   Přetahuje se za pruh (`pywebview-drag-region` na `#cstrip`, zámek při najetí), poloha x/y + `locked` v `data/layout.json`
   (`counter.note_rect` ji uloží při tiku, `counter_rect` přichytí na monitor), „Reset position“ / nový roh ji maže; okno má vždy
   `WS_EX_NOACTIVATE`, `WS_EX_TRANSPARENT` jen při hře v popředí (`screen.set_counter_style`). Roh se počítá z monitoru posledně

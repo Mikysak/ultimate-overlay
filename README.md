@@ -17,7 +17,7 @@ An optional integration shows the status of the Jarvis local voice assistant. It
 1 % low - the things the other widgets do not show (CPU / GPU temperature, GPU load and a clock are optional items). It never takes focus and, while a game is in front,
 mouse clicks pass straight through it. It is part of the overlay: **Ctrl+Shift+O** shows and hides it together with
 the other windows (if it is enabled in **Settings**), and you can **drag it with the mouse** and lock it like a section
-window. **Ctrl+Shift+F** stays as an extra on / off switch just for the counter.
+window. An extra on / off hotkey just for the counter can be set in `[counter] hotkey` (none by default).
 
 ![The in-game counter: FPS 64, GPU 63 °C, GPU load 54 %](docs/images/counter.png)
 
@@ -46,7 +46,7 @@ Full list in [CHANGELOG.md](CHANGELOG.md).
 | **In-game counter** | FPS and 1 % low (optionally temperatures, GPU load, clock) in a slim always-on-top strip | PresentMon, NVML / HWiNFO |
 | **Jarvis** (optional) | Assistant mode, one Turn on / Turn off button, mute microphone, open Jarvis | Local Jarvis on `127.0.0.1:8765` |
 
-Controls: **Ctrl+Shift+O** show / hide (including the in-game counter when it is enabled), **Ctrl+Shift+F** turn the in-game counter on / off, **Esc** hide, **Space** play / pause. Drag the panel by its top bar; the position
+Controls: **Ctrl+Shift+O** show / hide (including the in-game counter when it is enabled) **Esc** hide, **Space** play / pause. Drag the panel by its top bar; the position
 is remembered, and double-clicking the bar snaps it back to the screen edge. Position and height are recomputed on
 every show, so resolution and monitor changes are handled. There are no scrollbars: the window fits its content.
 
@@ -74,9 +74,9 @@ widget of the overlay and behaves like the section windows:
 
 - **Show / hide.** The main hotkey (**Ctrl+Shift+O**, also Esc) shows and hides it together with the other windows - but
   only if *Show the counter* is ticked in **Settings**. A disabled counter never appears with the overlay.
-- **Ctrl+Shift+F** (`[counter] hotkey`, set it to `""` to disable) is an optional extra, independent of the overlay:
+- `[counter] hotkey` (default `""` = none; e.g. `"ctrl+shift+f"`) is an optional extra, independent of the overlay:
   while the counter is showing it switches the counter off (saved, like unticking the setting); otherwise it switches it
-  on and shows it right away, even over a hidden overlay. When the main hotkey has hidden an enabled counter, Ctrl+Shift+F
+  on and shows it right away, even over a hidden overlay. When the main hotkey has hidden an enabled counter, that hotkey
   reveals it again instead of disabling it. Hiding the overlay always hides the counter too; showing it brings an enabled
   counter back.
 - **Drag and lock.** While unlocked, drag the strip itself (there is no header). Hover it and a small lock appears in the
@@ -117,7 +117,7 @@ window that does not, set `any_window = true`.
 ```toml
 [counter]
 enabled = false                 # "Show the counter": part of the overlay, shown / hidden with Ctrl+Shift+O
-hotkey = "ctrl+shift+f"
+hotkey = ""            # e.g. "ctrl+shift+f"; none by default (games often use such combinations)
 corner = "top-left"             # top-left | top-right | bottom-left | bottom-right
 items = ["fps", "fps_low"]   # also "cpu_temp", "gpu_temp", "gpu_load", "clock"
 opacity = 0.85

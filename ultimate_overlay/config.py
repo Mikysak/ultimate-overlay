@@ -106,7 +106,7 @@ class UiConfig:
 class CounterConfig:
     """The always-visible in-game mini counter (FPS / 1 % low from PresentMon; optional temperatures, GPU load, clock)."""
     enabled: bool = False  # toggled by `hotkey`; the choice made in the overlay is saved in data/layout.json
-    hotkey: str = "ctrl+shift+f"  # toggles only the counter; "" = no hotkey
+    hotkey: str = ""  # optional extra toggle for the counter only (e.g. "ctrl+shift+f"); "" = none (default)
     corner: str = "top-left"  # top-left | top-right | bottom-left | bottom-right (of the monitor of the game)
     items: list = field(default_factory=lambda: ["fps", "fps_low"])
     opacity: float = 0.85  # 0.2 - 1.0
