@@ -20,8 +20,8 @@ ITEMS = ("fps", "fps_low", "cpu_temp", "gpu_temp", "gpu_load", "clock")  # also 
 CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 SENSOR_PERIOD_S = 2.0  # the health watch samples at least this often while the counter is visible
 LOOP_S = 1.0
-HEIGHT = 30  # logical pixels (the page is 30 px high)
-CHAR_PX, PAD_PX = 8, 22  # mono 13 px text: width of a character, padding + divider per item (logical pixels)
+HEIGHT = 48  # logical pixels: card with a label line over a value line (5 px padding + 1 px border each side)
+CHAR_PX, LABEL_PX, PAD_PX = 10, 7, 23  # mono 16 px value char, 9 px spaced caps label char, padding + divider per item
 MARGIN = 12
 
 
@@ -93,8 +93,8 @@ def build_items(items: list[str], fps: FpsState, sample: dict | None, clock: str
 
 def strip_size(rows: list[dict]) -> tuple[int, int]:
     """Window size in logical pixels for the rendered items (the page uses the same monospace metrics)."""
-    chars = sum(len(r.get("label", "")) + (1 if r.get("label") else 0) + len(r.get("value", "")) for r in rows)
-    return max(60, chars * CHAR_PX + PAD_PX * max(1, len(rows)) + 8), HEIGHT
+    width = sum(max(len(r.get("label", "")) * LABEL_PX, len(r.get("value", "")) * CHAR_PX) + PAD_PX for r in rows)
+    return max(72, width + 20), HEIGHT
 
 
 def counter_position(corner: str, area: tuple[int, int, int, int], w: int, h: int, margin: int) -> tuple[int, int]:

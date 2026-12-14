@@ -11,6 +11,23 @@ An optional integration shows the status of the Jarvis local voice assistant. It
 
 ![Ultimate Overlay in the sections layout: PC performance, clock and now playing](docs/images/overlay-sections.png)
 
+## What's new in 0.2.0
+
+**In-game mini counter.** A small always-on-top strip in a corner of the game's screen with **FPS**, CPU and GPU
+temperature and GPU load (optionally the 1 % low and a clock). Mouse clicks pass straight through it and it never takes
+focus. Toggle it with **Ctrl+Shift+F**, pick the corner and the values in **Settings**.
+
+![The in-game counter: FPS 64, GPU 63 °C, GPU load 54 %](docs/images/counter.png)
+
+- FPS comes from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), measured only for the game in
+  the foreground and only while the counter is shown.
+- With frame generation it shows both numbers, e.g. `FPS 142 · real 71`: frames the screen got vs frames the game
+  actually rendered. This works for AMD AFMF and Intel XeSS-FG; NVIDIA DLSS Frame Generation is not told apart by
+  PresentMon yet, so with DLSS FG you see a single number.
+- English and Czech, with a language switch in the new **Settings** card (gear button in the panel header).
+
+Full list in [CHANGELOG.md](CHANGELOG.md).
+
 ## Features
 
 | Card / section | What it does | Data source |
