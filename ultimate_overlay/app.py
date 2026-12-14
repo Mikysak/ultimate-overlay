@@ -9,11 +9,13 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from . import i18n
 from .closedset import ClosedSections
 from .config import Config
 from . import placement, screen
 from .layout import MIN_H, MIN_W, Layout, fit_rect, valid_mode, valid_section
 from .hotkeys import HotkeyThread, hotkey_label
+from .i18n import t
 from .screen import work_area  # noqa: F401 - re-exported
 
 log = logging.getLogger(__name__)
@@ -137,7 +139,29 @@ class Api:
                 "interval_ms": self._cfg.sensors.interval_ms,
                 "jarvis": bool(self._cfg.jarvis.enabled), "jarvis_app": bool(self._cfg.jarvis.app_dir.strip()),
                 "alerts": bool(self._cfg.alerts.enabled), "banner": self._ctl.banner is not None,
-                "hotkeys_failed": list(self._ctl.failed_hotkeys)}
+                "hotkeys_failed": list(self._ctl.failed_hotkeys), **self.i18n()}
+
+    def i18n(self) -> dict:
+        """Active language, its dictionary and the choices of the language switch."""
+        names = i18n.LANG_NAMES
+        return {"lang": i18n.language(), "strings": i18n.dictionary(),
+                "language_setting": self._ctl.language_setting(),
+                "languages": [{"code": c, "name": names.get(c, c)} for c in i18n.available()]}
+
+    def i18n_fallback(self) -> dict:
+        """English texts, asked for by the page only when a key is missing in the active language."""
+        return i18n.fallback()
+
+    def js_error(self, message: Any) -> bool:
+        """A JavaScript error of the page (message only, no URL / data), so a broken render shows up in the log."""
+        text = "".join(c if c.isprintable() else " " for c in str(message))[:300]
+        log.warning("UI script error [%s]: %s", self._section or "panel", text)
+        return True
+
+    def set_language(self, lang: Any) -> dict:
+        """The language select: saved in data/layout.json, applied to every open window without a restart."""
+        ok = isinstance(lang, str) and self._ctl.set_language(lang)
+        return {"ok": ok, **self.i18n()}
 
     def snapshot(self) -> dict:
         """The same prepared data for every window: widgets asking within 300 ms share one snapshot."""
@@ -149,7 +173,7 @@ class Api:
             out["sensors"] = self._sampler.latest()
             out["health"] = self._ctl.health_snapshot()
             out["time"] = time.strftime("%H:%M")
-            out["date"] = time.strftime("%d. %m. %Y")
+            out["date"] = time.strftime(t("date.format"))
             self._snap_box["v"] = (time.monotonic(), out)
             return out
 
@@ -195,7 +219,7 @@ class Api:
         from . import jarvis
 
         if not self._cfg.jarvis.enabled:
-            return {"ok": False, "message": "Jarvis is turned off in config.toml."}
+            return {"ok": False, "message": t("jarvis.disabled")}
         out = jarvis.send_command(self._cfg.jarvis.url, kind, value)
         self._poller.kick.set()
         return out
@@ -206,11 +230,11 @@ class Api:
         from . import jarvis
 
         if not self._cfg.jarvis.enabled:
-            return {"ok": False, "message": "Jarvis is turned off in config.toml."}
+            return {"ok": False, "message": t("jarvis.disabled")}
         st = jarvis_status(self._cfg.jarvis.url)
         target = jarvis.power_target(st)
         if target is None:
-            return {"ok": False, "message": "Jarvis is not running." if not st.get("running") else "Jarvis is switching right now."}
+            return {"ok": False, "message": t("jarvis.not_running") if not st.get("running") else t("jarvis.switching")}
         out = jarvis.send_command(self._cfg.jarvis.url, "mode", target)
         self._poller.kick.set()
         return out
@@ -229,7 +253,7 @@ class Api:
 
     def alert_test(self) -> bool:
         """Show a sample notification so the user knows what an alert looks like."""
-        return self._ctl.notify([{"level": "warn", "text": "Test: this is how the overlay alerts you to a problem."}])
+        return self._ctl.notify([{"level": "warn", "text": t("alert.test")}])
 
     def hide(self) -> None:
         self._ctl.hide()
@@ -266,6 +290,7 @@ class Controller:
         self.failed_hotkeys: list[str] = []
         self.window: Any = None
         self.layout = Layout(mode=cfg.layout.mode).load()
+        i18n.load(self.language_setting())
         self.widgets: dict[str, Any] = {}  # section id -> its window (created when first needed, then only hidden)
         self._wplaced: dict[str, tuple[int, int, int, int]] = {}  # where show() put each widget
         self._shown_mode: str | None = None  # the mode the visible windows were opened in
@@ -300,6 +325,25 @@ class Controller:
             if self.cfg.alerts.phone and self.cfg.jarvis.enabled:
                 phone.notify_events(events, self.cfg.jarvis.url, self.cfg.alerts.phone_level,
                                     temps_only=self.cfg.alerts.phone_temps_only)
+
+    def language_setting(self) -> str:
+        """The configured value: the choice made in the overlay, else [ui] language."""
+        return self.layout.language or self.cfg.ui.language
+
+    def set_language(self, lang: str) -> bool:
+        """Save the choice and re-render every window (the banner is rendered per alert, in the active language)."""
+        if not self.layout.set_language(lang):
+            return False
+        self.layout.save()
+        i18n.load(lang)
+
+        def refresh() -> None:  # own thread: this runs inside a js_api call of one of these very windows
+            for win in (self.window, *self.widgets.values()):
+                if win is not None:
+                    self._js("window.applyLang && window.applyLang()", win)
+
+        threading.Thread(target=refresh, name="lang", daemon=True).start()
+        return True
 
     def status_document(self) -> dict:
         """The /status answer: newest sample without `history` / `top` (no process names leave the overlay)."""

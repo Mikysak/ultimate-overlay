@@ -8,6 +8,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from . import i18n
+from .i18n import t
 from .screen import work_area
 
 log = logging.getLogger(__name__)
@@ -37,8 +39,9 @@ def banner_payload(alerts: list[dict]) -> dict:
     lines = [{"level": a.get("level", "warn"), "text": str(a.get("text", ""))[:120]} for a in rows[:MAX_LINES]]
     more = len(rows) - len(lines)
     if more > 0:
-        lines[-1] = {"level": "warn", "text": f"… and more ({more + 1})"}
-    return {"level": "crit" if crit else "warn", "title": "Hardware: critical" if crit else "Hardware: attention",
+        lines[-1] = {"level": "warn", "text": t("alert.more", n=more + 1)}
+    return {"level": "crit" if crit else "warn", "title": t("alert.title.crit" if crit else "alert.title.warn"), "lang": i18n.language(),
+            
             "lines": lines, "height": banner_height(len(lines))}
 
 

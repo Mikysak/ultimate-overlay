@@ -11,12 +11,14 @@ import logging
 import threading
 from typing import Any
 
+from .i18n import t
+
 log = logging.getLogger(__name__)
 
 _APP_NAMES = {
     "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "308046b0af4a39cb": "Firefox", "brave": "Brave",
     "opera": "Opera", "vivaldi": "Vivaldi", "spotify": "Spotify", "vlc": "VLC", "discord": "Discord",
-    "zunemusic": "Media Player", "zunevideo": "Filmy a TV", "foobar2000": "foobar2000", "tidal": "TIDAL",
+    "zunemusic": "Media Player", "zunevideo": "", "foobar2000": "foobar2000", "tidal": "TIDAL",
     "applemusic": "Apple Music", "itunes": "iTunes", "mpc-hc64": "MPC-HC", "mpv": "mpv", "steam": "Steam",
 }
 EMPTY = {"available": False, "app": "", "title": "", "artist": "", "playing": False, "position": 0.0,
@@ -29,14 +31,14 @@ def app_name(app_id: str) -> str:
     low = raw.lower()
     for key, name in _APP_NAMES.items():
         if key in low:
-            return name
+            return name or t("media.app.movies_tv")
     base = raw.split("!")[0].split("\\")[-1]
     if base.lower().endswith(".exe"):
         base = base[:-4]
     head, _, tail = base.rpartition("_")
     if head and len(tail) == 13 and tail.isalnum():  # packaged app: [Publisher.]App_<13-char publisher hash>
         base = head.split(".")[-1]
-    return base[:24] or "Player"
+    return base[:24] or t("media.app.player")
 
 
 def pick_session(sessions: list[Any], current: Any, playing_status: Any) -> Any:

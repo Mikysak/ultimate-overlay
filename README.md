@@ -127,6 +127,19 @@ top. An unknown key is an error at startup, so typos do not pass silently.
 - `[jarvis]` - `enabled`, `url` (loopback only), optional `app_dir` that adds an "Open Jarvis" button.
 - `[server]` - `enabled`, `port` (default 8766) for the local status endpoint.
 
+## Language
+
+The overlay speaks English (default) and Czech. Pick the language in the overlay (the gear button in the panel header,
+Settings, Language; it applies immediately and is remembered in `data/layout.json`) or set it in `config.toml`:
+
+```toml
+[ui]
+language = "en"   # "en" | "cs" | "auto" (auto = the Windows display language)
+```
+
+To add a language, copy `ultimate_overlay/locales/en.json` to `<code>.json` and translate the values (keep the keys
+and the `{placeholders}`); it then shows up in the language select. Missing keys fall back to English. Logs stay English.
+
 ## Jarvis integration (optional)
 
 Jarvis is a local voice assistant that can run on the same PC. If it is running, the overlay reads

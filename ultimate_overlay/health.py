@@ -12,6 +12,8 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .i18n import t
+
 OK, WARN, CRIT = 0, 1, 2
 LEVEL_NAMES = {OK: "ok", WARN: "warn", CRIT: "crit"}
 
@@ -52,14 +54,14 @@ def describe(check: Check, level: int) -> str:
         return check.title
     limit = check.crit if (level >= CRIT and check.crit) else check.warn
     out = f"{check.title} {check.value:g} {check.unit}".rstrip()
-    return f"{out} (limit {limit:g} {check.unit})" if limit else out
+    return f"{out} {t('health.limit', limit=format(limit, 'g'), unit=check.unit)}" if limit else out
 
 
 def short_name(name: str) -> str:
     """'NVIDIA GeForce RTX 5070' -> 'RTX 5070'."""
     for junk in ("NVIDIA ", "GeForce ", "AMD ", "Intel(R) ", "(TM)", "(R)"):
         name = name.replace(junk, "")
-    return " ".join(name.split()) or "GPU"
+    return " ".join(name.split()) or t("health.gpu.default_name")
 
 
 def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
@@ -70,71 +72,74 @@ def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
     cpu = sample.get("cpu") or {}
     temp, load = cpu.get("temp_c"), cpu.get("percent")
     if temp is None:
-        missing.append("CPU temperature")
+        missing.append(t("health.missing.cpu_temp"))
     else:
         if a.cpu_temp_warn or a.cpu_temp_crit:
-            checks.append(Check("cpu.temp", "CPU: temperature", round(temp), "°C", a.cpu_temp_warn or None,
-                                a.cpu_temp_crit or None, 3, group="CPU temperature"))
+            checks.append(Check("cpu.temp", t("health.cpu.temp"), round(temp), "°C", a.cpu_temp_warn or None,
+                                a.cpu_temp_crit or None, 3, group=t("health.group.cpu_temp")))
         if a.cpu_idle_temp and load is not None:
             hot_idle = temp >= a.cpu_idle_temp and load < 20
-            checks.append(Check("cpu.idle_heat", "CPU: temperature at idle", level=WARN if hot_idle else OK,
-                                text=f"CPU is at {temp:.0f} °C with only {load:.0f} % load – check the cooling",
+            checks.append(Check("cpu.idle_heat", t("health.cpu.idle_title"), level=WARN if hot_idle else OK,
+                                text=t("health.cpu.idle_text", temp=f"{temp:.0f}", load=f"{load:.0f}"),
                                 sustain_s=60))
     if cpu.get("power_w") is not None and a.cpu_power_w:
-        checks.append(Check("cpu.power", "CPU: power draw", cpu["power_w"], "W", a.cpu_power_w, None, 10,
-                            group="CPU power draw"))
+        checks.append(Check("cpu.power", t("health.cpu.power"), cpu["power_w"], "W", a.cpu_power_w, None, 10,
+                            group=t("health.group.cpu_power")))
     ram = sample.get("ram") or {}
     if ram.get("percent") is not None and (a.ram_warn or a.ram_crit):
-        checks.append(Check("ram", "RAM usage", round(ram["percent"]), "%", a.ram_warn or None,
-                            a.ram_crit or None, 3, group="RAM"))
+        checks.append(Check("ram", t("health.ram"), round(ram["percent"]), "%", a.ram_warn or None,
+                            a.ram_crit or None, 3, group=t("health.group.ram")))
 
     for g in sample.get("gpus") or []:
         name = short_name(str(g.get("name") or ""))
         key = "gpu." + name
-        t, pct = g.get("temp_c"), g.get("percent")
-        if t is not None:
+        temp_c, pct = g.get("temp_c"), g.get("percent")
+        if temp_c is not None:
             crit = a.gpu_temp_crit or g.get("temp_limit_c") or 90
             warn = min(a.gpu_temp_warn, crit - 3) if a.gpu_temp_warn else None
-            checks.append(Check(key + ".temp", f"{name}: temperature", t, "°C", warn, crit, 3, group="GPU temperature"))
+            checks.append(Check(key + ".temp", t("health.gpu.temp", name=name), temp_c, "°C", warn, crit, 3,
+                                group=t("health.group.gpu_temp")))
             if a.gpu_idle_temp and pct is not None:
-                hot_idle = t >= a.gpu_idle_temp and pct < 15
-                checks.append(Check(key + ".idle_heat", f"{name}: temperature at idle", level=WARN if hot_idle else OK,
-                                    text=f"{name} is at {t:.0f} °C with only {pct:.0f} % load – check the cooling",
+                hot_idle = temp_c >= a.gpu_idle_temp and pct < 15
+                checks.append(Check(key + ".idle_heat", t("health.gpu.idle_title", name=name), level=WARN if hot_idle else OK,
+                                    text=t("health.gpu.idle_text", name=name, temp=f"{temp_c:.0f}", load=f"{pct:.0f}"),
                                     sustain_s=60))
             if a.fan_stop_temp and g.get("fan_percent") is not None:
-                stopped = g["fan_percent"] == 0 and t >= a.fan_stop_temp
-                checks.append(Check(key + ".fan", f"{name}: fan", level=WARN if stopped else OK,
-                                    text=f"{name}: fan stopped at {t:.0f} °C", sustain_s=20))
-        hot = [("hotspot", "hotspot", g.get("hotspot_c"))] if g.get("hotspot_c") is not None else []
-        hot += [(x["name"], x["name"], x["temp_c"]) for x in g.get("extra_temps") or []]
+                stopped = g["fan_percent"] == 0 and temp_c >= a.fan_stop_temp
+                checks.append(Check(key + ".fan", t("health.gpu.fan_title", name=name), level=WARN if stopped else OK,
+                                    text=t("health.gpu.fan_text", name=name, temp=f"{temp_c:.0f}"), sustain_s=20))
+        hot = [("hotspot", t("sensor.hotspot"), g.get("hotspot_c"))] if g.get("hotspot_c") is not None else []
+        # the key uses the sensor's stable id, never its (translated) display name
+        hot += [(x.get("id") or x["name"], x["name"], x["temp_c"]) for x in g.get("extra_temps") or []]
         for slot, label, value in hot:
             if a.gpu_hot_temp_warn or a.gpu_hot_temp_crit:
-                checks.append(Check(f"{key}.{slot}", f"{name}: {label}", round(value), "°C",
+                checks.append(Check(f"{key}.{slot}", t("health.gpu.sensor", name=name, label=label), round(value), "°C",
                                     a.gpu_hot_temp_warn or None, a.gpu_hot_temp_crit or None, 3,
-                                    group="other GPU sensors"))
+                                    group=t("health.group.gpu_other")))
         if g.get("power_w") is not None:
             limit = a.gpu_power_w or (round(g["power_limit_w"] * 1.1) if g.get("power_limit_w") else 0)
             if limit:
-                checks.append(Check(key + ".power", f"{name}: power draw", g["power_w"], "W", limit, None, 15,
-                                    group="GPU power draw"))
+                checks.append(Check(key + ".power", t("health.gpu.power", name=name), g["power_w"], "W", limit, None, 15,
+                                    group=t("health.group.gpu_power")))
         if a.vram_warn and g.get("mem_used_mb") is not None and (g.get("mem_total_mb") or 0) >= 2048:
             used = round(g["mem_used_mb"] / g["mem_total_mb"] * 100)
-            checks.append(Check(key + ".vram", f"{name}: VRAM usage", used, "%", a.vram_warn, None, 2,
-                                group="VRAM"))
+            checks.append(Check(key + ".vram", t("health.gpu.vram", name=name), used, "%", a.vram_warn, None, 2,
+                                group=t("health.group.vram")))
         if "throttle" in g:
-            reasons = g.get("throttle") or []
-            thermal = any("temperature" in r for r in reasons)
-            checks.append(Check(key + ".throttle", f"{name}: throttling",
+            reasons = g.get("throttle") or []  # stable ids (sensors.gpu.THROTTLE_BITS), shown translated
+            thermal = any(str(r).startswith("temp") for r in reasons)
+            shown = ", ".join(t("throttle." + str(r)) for r in reasons)
+            checks.append(Check(key + ".throttle", t("health.gpu.throttle_title", name=name),
                                 level=(CRIT if thermal else WARN) if reasons else OK,
-                                text=f"{name} is reducing performance: {', '.join(reasons)}", sustain_s=5))
+                                text=t("health.gpu.throttle_text", name=name, reasons=shown), sustain_s=5))
 
-    limits = {"drive": (a.drive_temp_warn, a.drive_temp_crit, "drive temperatures"),
-              "drive_ctrl": (a.drive_ctrl_temp_warn, a.drive_ctrl_temp_crit, "drive controllers"),
-              "gpu": (a.gpu_hot_temp_warn, a.gpu_hot_temp_crit, "other GPU sensors")}
+    limits = {"drive": (a.drive_temp_warn, a.drive_temp_crit, t("health.group.drive_temps")),
+              "drive_ctrl": (a.drive_ctrl_temp_warn, a.drive_ctrl_temp_crit, t("health.group.drive_ctrl")),
+              "gpu": (a.gpu_hot_temp_warn, a.gpu_hot_temp_crit, t("health.group.gpu_other"))}
     for x in sample.get("temps") or []:
-        warn, crit, group = limits.get(x.get("kind"), (a.board_temp_warn, a.board_temp_crit, "board temperatures"))
+        warn, crit, group = limits.get(x.get("kind"), (a.board_temp_warn, a.board_temp_crit, t("health.group.board_temps")))
         if warn or crit:
-            checks.append(Check("temp." + x["name"], f"{x['name']}: temperature", x["temp_c"], "°C", warn or None,
+            checks.append(Check("temp." + str(x.get("id") or x["name"]), t("health.temp_title", name=x["name"]), x["temp_c"], "°C", warn or None,
                                 crit or None, 3, group=group))
     return checks, missing
 
@@ -202,7 +207,7 @@ class HealthMonitor:
                 if now - st.fall_since >= self.clear_s:
                     st.level, st.fall_since = raw, None
                     if raw == OK:
-                        self._event("cleared", c.key, OK, f"OK again: {c.title.rstrip(':')}")
+                        self._event("cleared", c.key, OK, t("health.cleared", title=c.title.rstrip(":")))
                     else:
                         st.text = describe(c, raw)
             else:
@@ -216,7 +221,7 @@ class HealthMonitor:
             return notify
         for key in [k for k in self._states if k not in seen]:  # the sensor went away
             if self._states[key].level:
-                self._event("cleared", key, OK, f"Reading no longer available: {self._states[key].text}")
+                self._event("cleared", key, OK, t("health.gone", text=self._states[key].text))
             del self._states[key]
         self._watched = sorted({c.group for c in checks if c.group})
         self._missing = list(missing or [])

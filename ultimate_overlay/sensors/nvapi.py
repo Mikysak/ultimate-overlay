@@ -28,13 +28,20 @@ def interpret(temps: list[float]) -> tuple[float | None, list[dict]]:
 
     if valid(0):  # RTX 30/40 layout
         hotspot = round(temps[1], 1) if valid(1) else None
-        names = {9: "memory"}
+        names = {9: "memory"}  # stable ids; the display name is translated below
         rest = range(2, len(temps))
     else:  # RTX 50 layout: slot 1 is the core, there is no hot spot sensor
         hotspot = None
         names = {2: "memory"}
         rest = range(2, len(temps))
-    extra = [{"name": names.get(i, f"sensor {i}"), "temp_c": round(temps[i], 1)} for i in rest if valid(i)]
+    from ..i18n import t
+
+    extra = []
+    for i in rest:
+        if valid(i):
+            sid = names.get(i, f"sensor{i}")
+            label = t("sensor.memory") if sid == "memory" else t("sensor.n", n=i)
+            extra.append({"id": sid, "name": label, "temp_c": round(temps[i], 1)})
     return hotspot, extra
 
 

@@ -16,6 +16,9 @@ start_visible = false
 [layout]
 mode = "panel"           # "panel" = one panel, "sections" = each section is its own window (can be locked in place); switching in the overlay is remembered in data/layout.json
 
+[ui]
+language = "en"          # "en" | "cs" | "auto" (auto = the Windows display language: Czech -> cs, otherwise en); the switch in the overlay is remembered in data/layout.json and wins over this
+
 [sensors]
 interval_ms = 1000       # how often to measure while the overlay is visible (hidden it only watches, see [alerts])
 hwinfo = true            # CPU temperature from HWiNFO (Shared Memory Support), when it is running

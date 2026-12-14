@@ -128,6 +128,9 @@ class _Ctl:
     def health_snapshot(self):
         return None
 
+    def language_setting(self):
+        return "en"
+
 
 def _api(tmp_path):
     ctl = _Ctl(Layout(tmp_path / "l.json"))

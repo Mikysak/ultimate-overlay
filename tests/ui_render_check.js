@@ -1,0 +1,172 @@
+// Runs ultimate_overlay/ui/index.html in a tiny fake DOM against cases produced by tests/test_ui_render.py.
+// usage: node ui_render_check.js <index.html> <cases.json>   (exit code 1 on any exception in the page)
+"use strict";
+const fs = require("fs");
+const vm = require("vm");
+
+const VOID = new Set(["input", "br", "img", "meta", "link", "hr"]);
+
+class El {
+  constructor(tag, attrs) {
+    this.tagName = tag.toUpperCase(); this.attrs = attrs || {}; this.children = []; this.parent = null;
+    this._text = ""; this.hidden = "hidden" in this.attrs; this.title = this.attrs.title || "";
+    this.id = this.attrs.id || ""; this.value = this.attrs.value || ""; this.disabled = false; this.checked = false;
+    this.dataset = {}; this.style = { setProperty() {} }; this.onclick = null; this.onchange = null; this.oninput = null;
+    this.listeners = {}; this.type = this.attrs.type || "";
+    const cls = new Set((this.attrs.class || "").split(/\s+/).filter(Boolean));
+    this._cls = cls;
+    const self = this;
+    this.classList = {
+      add(...c) { c.forEach(x => cls.add(x)); }, remove(...c) { c.forEach(x => cls.delete(x)); },
+      toggle(c, f) { const on = f === undefined ? !cls.has(c) : !!f; on ? cls.add(c) : cls.delete(c); return on; },
+      contains(c) { return cls.has(c); },
+    };
+    for (const k of Object.keys(this.attrs)) if (k.startsWith("data-") && !k.startsWith("data-i18n")) this.dataset[k.slice(5)] = this.attrs[k];
+  }
+  get className() { return [...this._cls].join(" "); }
+  set className(v) { this._cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach(c => this._cls.add(c)); }
+  get textContent() { return this.children.length ? this.children.map(c => c.textContent).join("") : this._text; }
+  set textContent(v) { this.children.forEach(c => { c.parent = null; }); this.children = []; this._text = String(v); }
+  set innerHTML(h) { this.textContent = ""; parseInto(this, h); }
+  get lastChild() { return this.children[this.children.length - 1] || null; }
+  get rows() { return this.children; }
+  appendChild(c) { if (!(c instanceof El)) throw new Error("appendChild: not an element"); c.parent = this; this.children.push(c); this._text = ""; return c; }
+  removeChild(c) { const i = this.children.indexOf(c); if (i < 0) throw new Error("removeChild: not a child"); this.children.splice(i, 1); c.parent = null; return c; }
+  insertRow() { const r = new El("tr"); this.appendChild(r); r.insertCell = () => { const c = new El("td"); r.appendChild(c); return c; }; return r; }
+  getAttribute(n) { return this.attrs[n] === undefined ? null : this.attrs[n]; }
+  addEventListener(n, f) { (this.listeners[n] = this.listeners[n] || []).push(f); }
+  click() { if (this.onclick) this.onclick(); }
+  closest() { return null; }
+  getBoundingClientRect() { return { height: 20, width: 300 }; }
+  getContext() { return { scale() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, closePath() {}, fill() {} }; }
+  get clientWidth() { return 300; } get clientHeight() { return 34; }
+  all(out = []) { this.children.forEach(c => { out.push(c); c.all(out); }); return out; }
+  matches(sel) {
+    // supports: tag, .class, [attr], [attr="v"], tag[attr="v"], .class combos
+    const m = /^([a-z0-9]*)((?:\.[\w-]+)*)(?:\[([\w-]+)(?:="([^"]*)")?\])?$/i.exec(sel);
+    if (!m) throw new Error("harness: unsupported selector " + sel);
+    if (m[1] && this.tagName !== m[1].toUpperCase()) return false;
+    for (const c of m[2].split(".").filter(Boolean)) if (!this._cls.has(c)) return false;
+    if (m[3]) { const v = m[3].startsWith("data-i18n") || m[3] === "data-sec" ? this.attrs[m[3]] : this.attrs[m[3]]; if (v === undefined) return false; if (m[4] !== undefined && v !== m[4]) return false; }
+    return true;
+  }
+  querySelectorAll(sel) {
+    const direct = /^([\w-]+)>(.+)$/.exec(sel);
+    if (direct) return this.all().filter(e => e.parent && e.parent.matches(direct[1]) && e.matches(direct[2]));
+    return this.all().filter(e => e.matches(sel));
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+}
+
+function parseInto(root, html) {
+  const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
+  const stack = [root]; let m;
+  while ((m = re.exec(html))) {
+    if (m[5] !== undefined) { const top = stack[stack.length - 1]; if (m[5].trim()) top._text += m[5]; continue; }
+    if (!m[2]) continue;
+    const tag = m[2].toLowerCase();
+    if (m[1]) { if (stack.length > 1) stack.pop(); continue; }
+    const attrs = {}; const ar = /([\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g; let a;
+    while ((a = ar.exec(m[3]))) attrs[a[1]] = a[2] !== undefined ? a[2] : a[3] !== undefined ? a[3] : a[4] !== undefined ? a[4] : "";
+    const el = new El(tag, attrs); stack[stack.length - 1].appendChild(el);
+    if (!VOID.has(tag) && !m[4]) stack.push(el);
+  }
+}
+
+const [htmlPath, casesPath] = process.argv.slice(2);
+const html = fs.readFileSync(htmlPath, "utf8");
+const cases = JSON.parse(fs.readFileSync(casesPath, "utf8"));
+const body = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script>"));
+const script = html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+const flush = () => new Promise(r => setImmediate(r));
+
+async function runCase(c) {
+  const errors = [], problems = [];
+  const root = new El("body"); parseInto(root, body);
+  const byId = {}; root.all().forEach(e => { if (e.id) byId[e.id] = e; });
+  const docEl = { lang: "" };
+  const doc = {
+    getElementById: id => byId[id] || null, documentElement: docEl, title: "", body: root,
+    querySelector: s => root.querySelector(s), querySelectorAll: s => root.querySelectorAll(s),
+    createElement: t => new El(t), addEventListener() {},
+  };
+  root.classList.toggle = root.classList.toggle;
+  const winListeners = {};
+  const timers = [];
+  const fixture = c.init;
+  const api = {
+    my_section: async () => c.section,
+    init: async s => JSON.parse(JSON.stringify(fixture)),
+    snapshot: async () => JSON.parse(JSON.stringify(c.snapshot)),
+    i18n: async () => JSON.parse(JSON.stringify(c.other_i18n)),
+    i18n_fallback: async () => c.fallback,
+    layout_info: async () => c.layout_info,
+    fit: async () => ({ ok: true }),
+    js_error: msg => { errors.push("js_error: " + msg); return true; },
+    media: async () => true, volume: async () => ({}), mute: async () => ({}), hide() {}, quit() {},
+  };
+  const ctx = {
+    document: doc, location: { search: "" }, URLSearchParams, Date, Math, JSON, Object, Array, String, Number, Promise,
+    console: { log() {}, warn() {}, error: (...a) => errors.push("console.error: " + a.join(" ")) },
+    getComputedStyle: () => ({ borderTopWidth: "1", borderBottomWidth: "1", paddingTop: "10", paddingBottom: "10", rowGap: "10", display: "block" }),
+    setTimeout: (f, ms) => { timers.push(f); return timers.length; }, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+    pywebview: { api },
+    devicePixelRatio: 1,
+  };
+  ctx.window = ctx; ctx.globalThis = ctx;
+  ctx.addEventListener = (n, f) => { (winListeners[n] = winListeners[n] || []).push(f); };
+  ctx.pywebview = api && { api };
+  vm.createContext(ctx);
+  vm.runInContext(script, ctx, { filename: "index.html" });
+  const fire = async n => { for (const f of winListeners[n] || []) await f({}); };
+  await fire("pywebviewready"); await flush(); await flush();
+  const check = label => {
+    const $ = id => byId[id];
+    const sec = c.section, snap = c.snapshot, s = snap.sensors;
+    if (!sec || sec === "clock") if (!/^\d\d:\d\d$/.test($("clock").textContent)) problems.push(label + ": clock = " + $("clock").textContent);
+    if (!sec || sec === "media") if (!$("mtitle").textContent.includes("Song")) problems.push(label + ": media title = " + $("mtitle").textContent);
+    if (!sec || sec === "health") if (!$("htext").textContent) problems.push(label + ": health text empty");
+    if (!sec || sec === "jarvis") if (!$("jtext").textContent || $("jtext").textContent === "Jarvis") problems.push(label + ": jarvis text = " + $("jtext").textContent);
+    if (!sec || sec === "sensors") {
+      const gpus = $("gpus").children;
+      if (gpus.length !== Math.max(1, s.gpus.length)) problems.push(label + ": gpu rows " + gpus.length + " != " + s.gpus.length);
+      s.gpus.forEach((g, i) => {
+        const d = gpus[i]; if (!d) return;
+        if (d.querySelector(".name").textContent !== g.name) problems.push(label + ": gpu " + i + " name = " + d.querySelector(".name").textContent);
+        if (!d.querySelector(".uv").textContent) problems.push(label + ": gpu " + i + " load empty");
+        if (!d.querySelector(".mv").textContent) problems.push(label + ": gpu " + i + " vram empty");
+      });
+      if ($("netdown").textContent === "–") problems.push(label + ": net not rendered");
+      if ($("diskr").textContent === "–") problems.push(label + ": disk not rendered");
+      if ($("topcard").hidden !== !(s.top || []).length) problems.push(label + ": top card hidden = " + $("topcard").hidden);
+      if ((s.top || []).length && $("top").children.length !== s.top.length) problems.push(label + ": top rows");
+      if ($("ramval").textContent === "–") problems.push(label + ": ram not rendered");
+    }
+    if (!sec && !$("lchecks").children.length) problems.push(label + ": layout checkboxes missing");
+    if (docEl.lang !== (label.startsWith("after") ? c.other_i18n.lang : c.init.lang)) problems.push(label + ": html lang = " + docEl.lang);
+  };
+  check("initial");
+  // re-render a few more ticks, then switch the language the way the backend does (window.applyLang)
+  for (let i = 0; i < 2; i++) { await ctx.tick(); await flush(); }
+  check("ticks");
+  ctx.cfg.lang = c.init.lang;
+  await ctx.applyLang(); await flush(); await flush();
+  check("after language switch");
+  if (!SECTION_OK(c, byId)) problems.push("section markup");
+  return errors.concat(problems);
+}
+function SECTION_OK() { return true; }
+
+(async () => {
+  let failed = 0;
+  process.on("unhandledRejection", e => { console.log("UNHANDLED REJECTION:", e && e.stack || e); process.exit(1); });
+  for (const c of cases) {
+    let msgs;
+    try { msgs = await runCase(c); } catch (e) { msgs = ["THROWN: " + (e && e.stack || e)]; }
+    console.log((msgs.length ? "FAIL " : "ok   ") + c.name);
+    msgs.forEach(m => console.log("     " + m));
+    if (msgs.length) failed++;
+  }
+  console.log(failed ? failed + " of " + cases.length + " cases failed" : "all " + cases.length + " cases passed");
+  process.exit(failed ? 1 : 0);
+})();

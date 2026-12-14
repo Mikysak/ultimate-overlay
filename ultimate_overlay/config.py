@@ -96,10 +96,18 @@ class JarvisConfig:
 
 
 @dataclass
+class UiConfig:
+    # "en" | "cs" | "auto" (auto = the Windows UI language: Czech -> cs, anything else -> en). A language chosen in the
+    # overlay is saved in data/layout.json and wins over this default.
+    language: str = "en"
+
+
+@dataclass
 class Config:
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
     window: WindowConfig = field(default_factory=WindowConfig)
     layout: LayoutConfig = field(default_factory=LayoutConfig)
+    ui: UiConfig = field(default_factory=UiConfig)
     sensors: SensorsConfig = field(default_factory=SensorsConfig)
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
     jarvis: JarvisConfig = field(default_factory=JarvisConfig)
@@ -143,6 +151,11 @@ def load(path: str | Path | None = None, local: str | Path | None = None) -> Con
         raise ValueError("window.side must be 'right' or 'left'")
     if cfg.layout.mode not in ("panel", "sections"):
         raise ValueError("layout.mode must be 'panel' or 'sections'")
+    from .i18n import choices
+
+    if cfg.ui.language not in choices():
+        log.warning("ui.language %r is not one of %s - using 'en'.", cfg.ui.language, choices())
+        cfg.ui.language = "en"
     cfg.sensors.interval_ms = max(250, int(cfg.sensors.interval_ms))
     a = cfg.alerts
     for f in fields(a):

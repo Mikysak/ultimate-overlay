@@ -13,6 +13,8 @@ import logging
 import struct
 from typing import Any
 
+from ..i18n import t
+
 log = logging.getLogger(__name__)
 
 MAP_NAME = "Global\\HWiNFO_SENS_SM2"
@@ -24,8 +26,8 @@ _CPU_TEMP_LABELS = ("cpu (tctl/tdie)", "cpu die (average)", "cpu package", "cpu 
 
 
 # label prefix (lower case) -> name shown; the plain "GPU Temperature" comes from the vendor library instead
-_GPU_EXTRA = (("gpu hot spot", "GPU: hotspot"), ("gpu hotspot", "GPU: hotspot"),
-              ("gpu memory junction", "GPU: memory"), ("gpu memory temperature", "GPU: memory"))
+_GPU_EXTRA = (("gpu hot spot", "gpu_hotspot"), ("gpu hotspot", "gpu_hotspot"),
+              ("gpu memory junction", "gpu_memory"), ("gpu memory temperature", "gpu_memory"))  # -> "sensor.<id>"
 
 
 def _text(raw: bytes) -> str:
@@ -93,7 +95,7 @@ def summarize(readings: list[dict]) -> dict[str, Any]:
         name = next((text for key, text in _GPU_EXTRA if low.startswith(key)), None)
         if name and name not in seen and len(out["temps"]) < 12:
             seen.add(name)
-            out["temps"].append({"name": name, "temp_c": round(r["value"]), "kind": "gpu"})
+            out["temps"].append({"id": name, "name": t("sensor." + name), "temp_c": round(r["value"]), "kind": "gpu"})
     for kind in ("drive", "board"):  # drives before the board: with the cap below they matter more
         for r in readings:
             if r["type"] != TYPE_TEMP or not 0 < r["value"] < 150:
@@ -117,8 +119,8 @@ def summarize(readings: list[dict]) -> dict[str, Any]:
                 hottest[r["sensor"]] = (r["value"], r["sensor"])
     for value, sensor in hottest.values():
         if len(out["temps"]) < 12:
-            out["temps"].append({"name": _drive_name(sensor)[:20].rstrip() + " controller", "temp_c": round(value),
-                                 "kind": "drive_ctrl"})
+            out["temps"].append({"id": "ctrl:" + sensor, "name": t("sensor.controller", name=_drive_name(sensor)[:20].rstrip()),
+                                 "temp_c": round(value), "kind": "drive_ctrl"})
     return out
 
 

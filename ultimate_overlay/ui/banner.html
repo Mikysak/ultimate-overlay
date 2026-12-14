@@ -27,6 +27,7 @@ html,body{margin:0;height:100%;background:#05080D;color:#DDE8F0;overflow:hidden;
 <script>
 "use strict";
 function render(d) {
+  if (d.lang) document.documentElement.lang = d.lang;
   document.getElementById("box").className = d.level === "crit" ? "crit" : "";
   document.getElementById("head").textContent = "⚠ " + d.title;
   var box = document.getElementById("lines");

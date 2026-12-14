@@ -67,6 +67,9 @@ def main(argv: list[str] | None = None) -> int:
     from .config import ROOT, load
 
     cfg = load(a.config)
+    from . import i18n
+
+    i18n.load(cfg.ui.language)
     if not a.sample:
         install_crash_hooks(ROOT / "logs" / "crash.log")
     if a.sample:

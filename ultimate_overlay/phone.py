@@ -11,10 +11,11 @@ import threading
 import urllib.request
 from typing import Any, Callable
 
+from .i18n import t
+
 log = logging.getLogger(__name__)
 
 TITLE_MAX, BODY_MAX = 80, 300
-TITLES = {"crit": "Hardware: critical", "warn": "Hardware: attention"}
 
 
 def allowed_url(url: str) -> bool:
@@ -54,7 +55,7 @@ def payload(events: list[dict]) -> dict[str, Any] | None:
     body = "; ".join(texts)
     if len(body) > BODY_MAX:
         body = body[:BODY_MAX - 1].rstrip() + "…"
-    return {"title": TITLES[level][:TITLE_MAX], "body": body, "level": level, "source": "overlay"}
+    return {"title": t("alert.title." + level)[:TITLE_MAX], "body": body, "level": level, "source": "overlay"}
 
 
 def send(url: str, data: dict[str, Any], opener: Callable[..., Any] | None = None, timeout: float = 3.0) -> bool:

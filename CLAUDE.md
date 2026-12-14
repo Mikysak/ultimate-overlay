@@ -75,6 +75,13 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   Autostart: zástupce ve složce Po spuštění (`scripts\install_autostart.ps1`), na tomto PC nainstalovaný.
 - `config.py` – dataclassy ← `config.toml` ← `config.local.toml` (mimo git); `_merge` odmítá neznámé klíče.
 
+## Lokalizace
+- `i18n.py` + `locales/en.json` (zdroj pravdy, výchozí) a `cs.json`. Nový text viditelný uživateli = **klíč do všech souborů
+  v `locales/`** (stejné klíče i `{parametry}`, hlídá `tests/test_i18n.py`); v Pythonu `t("klíč", param=…)`, v HTML `data-i18n` /
+  `data-i18n-title`, v JS `t()`. Logy zůstávají anglicky. Logika nesmí záviset na přeloženém textu (klíče kontrol = stabilní id,
+  např. `id` čidel, důvody omezení výkonu `temp_hw` …). Jazyk: `[ui] language` ← volba v overlayi (`data/layout.json`, `Layout.language`).
+  Načítá se jen soubor aktivního jazyka, `en.json` až při prvním chybějícím klíči.
+
 ## Pasti pywebview / Win32 (zjištěno naostro)
 - Průhledné okno pywebview samo zavolá `Show()` + `Activate()`, když začne načítat stránku – bez ohledu na
   `hidden=True`. Proto se panel vytváří mimo obrazovku (`OFFSCREEN`), po načtení se skryje a fokus se vrátí

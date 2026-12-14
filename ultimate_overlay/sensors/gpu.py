@@ -87,8 +87,8 @@ def read_adapters() -> dict[int, dict]:  # pragma: no cover - registry
 
 
 # NVML clock-throttle bits that mean trouble (a software power cap or an idle GPU is normal operation).
-THROTTLE_BITS = {0x08: "hardware protection", 0x20: "temperature (software)", 0x40: "temperature (hardware)",
-                 0x80: "power (power brake)"}
+# Values are stable ids (the "throttle.<id>" texts are translated by health.py; "temp*" ids mean thermal).
+THROTTLE_BITS = {0x08: "hw_protection", 0x20: "temp_sw", 0x40: "temp_hw", 0x80: "power_brake"}
 
 
 def throttle_reasons(bits: int) -> list[str]:

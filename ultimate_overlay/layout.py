@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import ROOT
+from .i18n import choices, t
 
 log = logging.getLogger(__name__)
 
@@ -147,6 +148,7 @@ class Layout:
         self.path = Path(path)
         self.mode = valid_mode(mode) or "panel"
         self.sections: dict[str, SectionState] = {sid: SectionState() for sid in SECTIONS}
+        self.language: str | None = None  # chosen in the overlay ("en" | "cs" | "auto"); None = [ui] language
         self.panel_h = 0  # fitted height of the combined panel (0 = full height of the work area)
         self._lock = threading.RLock()
 
@@ -163,6 +165,8 @@ class Layout:
             mode = valid_mode(data.get("mode"))
             if mode:
                 self.mode = mode
+            lang = data.get("language")
+            self.language = lang if isinstance(lang, str) and lang in choices() else None
             ph = _int(data.get("panel_h"), MIN_H, 10_000)
             self.panel_h = ph or 0
             raw = data.get("sections")
@@ -174,7 +178,7 @@ class Layout:
 
     def save(self) -> bool:
         with self._lock:
-            doc = {"version": 1, "mode": self.mode, "panel_h": self.panel_h, "sections": {s: st.to_json() for s, st in self.sections.items()}}
+            doc = {"version": 1, "mode": self.mode, "panel_h": self.panel_h, "language": self.language, "sections": {s: st.to_json() for s, st in self.sections.items()}}
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -192,6 +196,13 @@ class Layout:
             return False
         with self._lock:
             self.mode = m
+        return True
+
+    def set_language(self, lang: object) -> bool:
+        if not isinstance(lang, str) or lang not in choices():
+            return False
+        with self._lock:
+            self.language = lang
         return True
 
     def set_locked(self, section: object, locked: object) -> bool:
@@ -258,7 +269,7 @@ class Layout:
         """What the page shows (titles, enabled, locked)."""
         with self._lock:
             return {"mode": self.mode,
-                    "sections": [{"id": s, "title": SECTIONS[s].title, "enabled": st.enabled, "locked": st.locked}
+                    "sections": [{"id": s, "title": t("section." + s), "enabled": st.enabled, "locked": st.locked}
                                  for s, st in self.sections.items()]}
 
     def plan(self, monitors: list[Rect], area: Rect, margin: int = 12) -> dict[str, Rect]:

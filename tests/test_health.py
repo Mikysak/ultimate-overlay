@@ -111,11 +111,11 @@ def test_cooling_anomalies():
 
 def test_throttling_is_reported_with_its_reason():
     assert throttle_reasons(0x0) == [] and throttle_reasons(0x1 | 0x4) == []  # idle / power cap are normal
-    assert throttle_reasons(0x40) == ["temperature (hardware)"]
-    assert throttle_reasons(0x80 | 0x20) == ["temperature (software)", "power (power brake)"]
-    by = {c.key: c for c in collect(sample(throttle=["temperature (hardware)"]), AlertsConfig())[0]}
-    assert level_of(by["gpu.RTX 5070.throttle"]) == CRIT and "temperature" in by["gpu.RTX 5070.throttle"].text
-    assert levels(sample(throttle=["power (power brake)"]))["gpu.RTX 5070.throttle"] == WARN
+    assert throttle_reasons(0x40) == ["temp_hw"]
+    assert throttle_reasons(0x80 | 0x20) == ["temp_sw", "power_brake"]
+    by = {c.key: c for c in collect(sample(throttle=["temp_hw"]), AlertsConfig())[0]}
+    assert level_of(by["gpu.RTX 5070.throttle"]) == CRIT and "temperature (hardware)" in by["gpu.RTX 5070.throttle"].text
+    assert levels(sample(throttle=["power_brake"]))["gpu.RTX 5070.throttle"] == WARN
 
 
 def test_missing_cpu_temperature_small_adapters_and_zero_limits():
@@ -134,11 +134,11 @@ def test_hwinfo_temperatures_use_drive_and_board_limits():
     s = {"temps": [{"name": "Samsung SSD 990 PRO", "temp_c": 68, "kind": "drive"},
                    {"name": "VRM MOS", "temp_c": 68, "kind": "board"}]}
     assert levels(s) == {"temp.Samsung SSD 990 PRO": WARN, "temp.VRM MOS": OK}
-    hot = {"temps": [{"name": "GPU: hotspot", "temp_c": 96, "kind": "gpu"},
-                     {"name": "GPU: memory", "temp_c": 80, "kind": "gpu"}]}
-    assert levels(hot) == {"temp.GPU: hotspot": WARN, "temp.GPU: memory": OK}  # own, higher limits
+    hot = {"temps": [{"id": "gpu_hotspot", "name": "GPU: hotspot", "temp_c": 96, "kind": "gpu"},
+                     {"id": "gpu_memory", "name": "GPU: memory", "temp_c": 80, "kind": "gpu"}]}
+    assert levels(hot) == {"temp.gpu_hotspot": WARN, "temp.gpu_memory": OK}  # own, higher limits
     hot["temps"][0]["temp_c"] = 106
-    assert levels(hot)["temp.GPU: hotspot"] == CRIT
+    assert levels(hot)["temp.gpu_hotspot"] == CRIT
 
 
 # --- monitor ---------------------------------------------------------------------------------------

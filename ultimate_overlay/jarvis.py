@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from .i18n import t
+
 log = logging.getLogger(__name__)
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -103,10 +105,10 @@ def send_command(url: str, kind: Any, value: Any = None, timeout: float = TIMEOU
     """Validate and send one command. Returns {'ok': bool, 'message': str}."""
     msg = build_command(kind, value)
     if msg is None:
-        return {"ok": False, "message": "Command not allowed."}
+        return {"ok": False, "message": t("jarvis.not_allowed")}
     target = loopback_target(url)
     if target is None:
-        return {"ok": False, "message": "Jarvis must run on this PC (127.0.0.1)."}
+        return {"ok": False, "message": t("jarvis.loopback")}
     host, port = target
     key = new_key()
     try:
@@ -120,23 +122,23 @@ def send_command(url: str, kind: Any, value: Any = None, timeout: float = TIMEOU
                     break
                 buf += chunk
             if not check_accept(buf, key):
-                return {"ok": False, "message": "Jarvis refused the connection."}
+                return {"ok": False, "message": t("jarvis.refused")}
             s.sendall(encode_frame(json.dumps(msg).encode("utf-8")))
             s.sendall(encode_frame(b"\x03\xe8", opcode=0x8))  # close, 1000
         return {"ok": True, "message": ""}
     except OSError as e:
         log.debug("Command to Jarvis failed: %s", e)
-        return {"ok": False, "message": "Jarvis is not running."}
+        return {"ok": False, "message": t("jarvis.not_running")}
 
 
 def launch_app(app_dir: str) -> dict:
     """Start `<app_dir>\\.venv\\Scripts\\pythonw.exe -m voice_agent app` (only when configured)."""
     if not app_dir.strip():
-        return {"ok": False, "message": "[jarvis] app_dir is not set."}
+        return {"ok": False, "message": t("jarvis.no_app_dir")}
     root = Path(app_dir)
     pyw = root / ".venv" / "Scripts" / "pythonw.exe"
     if not pyw.is_file():
-        return {"ok": False, "message": "Nenalezen pythonw.exe Jarvise."}
+        return {"ok": False, "message": t("jarvis.no_pythonw")}
     try:
         flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         subprocess.Popen([str(pyw), "-m", "voice_agent", "app"], cwd=str(root), close_fds=True,  # nosec B603
@@ -144,4 +146,4 @@ def launch_app(app_dir: str) -> dict:
         return {"ok": True, "message": ""}
     except OSError as e:
         log.warning("Starting Jarvis failed: %s", e)
-        return {"ok": False, "message": "Could not start Jarvis."}
+        return {"ok": False, "message": t("jarvis.start_failed")}
