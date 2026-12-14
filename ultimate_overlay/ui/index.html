@@ -167,9 +167,6 @@ body.wcounter:hover #cslock{display:block}
 .ci .cl{font:600 9px/1 var(--head);letter-spacing:1.3px;text-transform:uppercase;color:var(--accent)}
 .ci .cl{white-space:nowrap}
 .ci .cv{font:700 16px/1 var(--mono);color:var(--text);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
-.ci .cr{display:flex;align-items:baseline;white-space:nowrap}
-.ci .cr .cv{width:40px;flex:none}
-.ci .cs{font:600 10px/1 var(--mono);color:var(--muted);margin-left:6px;font-variant-numeric:tabular-nums}
 .ci .cv.wrap{font:600 9px/1.15 var(--mono);white-space:normal;text-align:left;max-height:21px;overflow:hidden}
 .ci:first-child .cv{color:var(--accent);text-shadow:0 0 8px var(--glow)}
 .ci.warn .cv{color:var(--warn)}.ci.hot .cv{color:var(--hot)}
@@ -514,25 +511,33 @@ function renderRest(s) {
   }
 }
 
+var counterSig = "";
 function renderCounter(c) {
-  var box = $("cstrip"); box.textContent = "";
-  (c.items || []).forEach(function (it) {
-    var d = document.createElement("span"); d.className = "ci" + (it.warn ? " warn" : "");
-    if (it.w > 0) d.style.width = it.w + "px";  // fixed cell width (reserved for the worst case): nothing shifts or resizes
-    if (it.label) { var l = document.createElement("span"); l.className = "cl"; l.textContent = it.label; d.appendChild(l); }
-    var v = document.createElement("span"); v.className = "cv" + (it.wrap ? " wrap" : ""); v.textContent = it.value;
-    if (it.id === "fps" && !it.wrap) {  // [displayed FPS][small "real 71"]: the second part always has its own room
-      var r = document.createElement("span"); r.className = "cr"; r.appendChild(v);
-      var sb = document.createElement("span"); sb.className = "cs"; sb.textContent = it.sub ? it.sub_label + " " + it.sub : "";
-      r.appendChild(sb); d.appendChild(r);
-    } else d.appendChild(v);
-    box.appendChild(d);
+  // The cells are built once (and again only when their structure changes: items, widths, language, warning texts);
+  // a tick with new readings only rewrites the text of the existing nodes, so nothing is recreated or flickers.
+  var box = $("cstrip"), items = c.items || [];
+  var sig = JSON.stringify(items.map(function (it) { return [it.id, !!it.label, it.w || 0, !!it.warn, !!it.wrap]; }));
+  if (sig !== counterSig || box.children.length !== items.length) {
+    counterSig = sig; box.textContent = "";
+    items.forEach(function (it) {
+      var d = document.createElement("span"); d.className = "ci" + (it.warn ? " warn" : "");
+      if (it.w > 0) d.style.width = it.w + "px";  // fixed cell width (reserved for the worst case): nothing shifts or resizes
+      if (it.label) { var l = document.createElement("span"); l.className = "cl"; d.appendChild(l); }
+      var v = document.createElement("span"); v.className = "cv" + (it.wrap ? " wrap" : "");
+      d.appendChild(v); box.appendChild(d);
+    });
+  }
+  items.forEach(function (it, i) {
+    var d = box.children[i], l = d.querySelector(".cl"), v = d.querySelector(".cv");
+    if (l && l.textContent !== it.label) l.textContent = it.label;
+    if (v.textContent !== it.value) v.textContent = it.value;
   });
-  document.body.style.opacity = c.opacity > 0 ? c.opacity : 1;
+  var op = c.opacity > 0 ? c.opacity : 1;
+  if (document.body.style.opacity !== String(op)) document.body.style.opacity = op;
 }
 function renderCounterSettings(c) {
   if (!c) return;
-  var names = { fps: t("counter.item.fps"), fps_low: t("counter.item.fps_low"), cpu_temp: t("counter.item.cpu_temp"),
+  var names = { fps: t("counter.item.fps"), rfps: t("counter.item.rfps"), fps_low: t("counter.item.fps_low"), cpu_temp: t("counter.item.cpu_temp"),
                 gpu_temp: t("counter.item.gpu_temp"), gpu_load: t("counter.item.gpu_load"), clock: t("counter.item.clock") };
   $("ctron").checked = !!c.enabled;
   $("ctrtech").checked = c.show_tech !== false;

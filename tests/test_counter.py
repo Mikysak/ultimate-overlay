@@ -41,7 +41,7 @@ def write(tmp_path, body: str):
 def test_config_defaults_and_validation(tmp_path):
     c = write(tmp_path, "").counter
     assert (c.enabled, c.hotkey, c.corner, c.opacity) == (False, "ctrl+shift+f", "top-left", 0.85)
-    assert c.items == ["fps", "cpu_temp", "gpu_temp", "gpu_load"] and c.presentmon_path.endswith("PresentMon-2.6.1-x64.exe")
+    assert c.items == ["fps", "rfps", "fps_low"] and c.presentmon_path.endswith("PresentMon-2.6.1-x64.exe")
     ok = write(tmp_path, '[counter]\nenabled = true\ncorner = "bottom-right"\nitems = ["clock", "fps"]\nopacity = 1\nhotkey = ""\n')
     assert ok.counter.items == ["fps", "clock"] and ok.counter.hotkey == ""
     for bad in ('corner = "centre"', 'items = ["fps", "temperature"]', 'items = "fps"', "opacity = 0.05", "opacity = 2",
@@ -65,7 +65,7 @@ def test_layout_persists_counter_choices(tmp_path):
     assert lay.counter == {}
     assert lay.set_counter(enabled=True, corner="top-right", items=["clock", "fps"]) and lay.save()
     again = Layout(tmp_path / "l.json").load()
-    assert again.counter == {"enabled": True, "corner": "top-right", "items": ["fps", "clock"]}
+    assert again.counter == {"enabled": True, "corner": "top-right", "items": ["fps", "clock"], "items_v": counter.ITEMS_VERSION}
     assert not lay.set_counter(enabled="yes") and not lay.set_counter(corner="x") and not lay.set_counter(items=["x"])
     assert lay.counter["corner"] == "top-right"  # a refused change leaves everything as it was
     (tmp_path / "bad.json").write_text(json.dumps({"counter": {"enabled": 1, "corner": "x", "items": ["zz"]}}))
@@ -84,11 +84,14 @@ def test_fps_item_variants():
     assert texts(["fps"], plain)["fps"] == ("FPS", "142")
     fg = FpsState("ok", FpsReading(142.4, 71.2, 58.0, True))
     assert texts(["fps"], fg)["fps"] == ("FPS · FG", "142")  # generation seen, technology unknown
-    row = counter.fps_item(fg)
-    assert (row["sub_label"], row["sub"]) == ("real", "71")  # the real FPS has its own fixed sub-slot
-    assert "sub" not in counter.fps_item(plain)
+    assert "sub" not in counter.fps_item(fg)  # no "real N" sub-slot any more: RFPS is its own cell
+    assert texts(["rfps"], fg)["rfps"] == ("RFPS", "71")
+    assert texts(["rfps"], plain)["rfps"] == ("RFPS", "142")  # without frame generation RFPS = FPS: the cell never goes away
+    assert texts(["rfps"], FpsState("off"))["rfps"] == ("RFPS", "–")
     big = counter.fps_item(FpsState("ok", FpsReading(123456.0, 5000.0, 99999.0, True)))
-    assert big["value"] == "9999" and big["sub"] == "999"  # never wider than the reserved digits
+    assert big["value"] == "9999"  # never wider than the reserved digits
+    est = FpsState("ok", FpsReading(165.0, 102.0, None, True, ("lsfg",), True))
+    assert texts(["fps", "rfps"], est) == {"fps": ("FPS · LSFG", "~165"), "rfps": ("RFPS", "102")}
     assert texts(["fps"], FpsState("off"))["fps"] == ("FPS", "–")
     assert texts(["fps"], FpsState("ok"))["fps"] == ("FPS", "–")  # running, nothing presented yet
     assert texts(["fps_low"], fg)["fps_low"] == ("1% low", "58")
@@ -118,7 +121,7 @@ def test_czech_labels():
     i18n.load("cs")
     assert texts(["gpu_load"], FpsState("off"))["gpu_load"][0] == "Zátěž GPU"
     fg = FpsState("ok", FpsReading(142.0, 71.0, None, True))
-    assert counter.fps_item(fg)["sub_label"] == "reálné" and counter.fps_item(fg)["sub"] == "71"
+    assert texts(["rfps"], fg)["rfps"] == ("RFPS", "71")  # an acronym: the same label in every language
 
 
 # --- geometry
@@ -211,13 +214,13 @@ def test_manager_applies_valid_settings_only(tmp_path):
 def test_payload_shape():
     p = counter.payload(counter.effective(Config().counter, {}), FpsState("ok", FpsReading(60, None, None, False)),
                         SAMPLE, "10:00")
-    assert [i["id"] for i in p["items"]] == ["fps", "cpu_temp", "gpu_temp", "gpu_load"] and p["opacity"] == 0.85
+    assert [i["id"] for i in p["items"]] == ["fps", "rfps", "fps_low"] and p["opacity"] == 0.85
 
 
 # --- locale keys of the counter exist in every language
 def test_counter_locale_keys_in_every_language():
     base = {k for k in json.loads((i18n.LOCALES_DIR / "en.json").read_text(encoding="utf-8")) if "counter" in k}
-    assert {"counter.fps.permission", "counter.real", "ui.counter.show"} <= base
+    assert {"counter.fps.permission", "counter.rfps", "ui.counter.show"} <= base
     for lang in i18n.available():
         got = {k for k in json.loads((i18n.LOCALES_DIR / f"{lang}.json").read_text(encoding="utf-8")) if "counter" in k}
         assert got == base, lang
@@ -272,11 +275,11 @@ def test_tech_tag_text_and_the_setting_to_hide_it():
         got = counter.fps_item(FpsState("ok", FpsReading(120, 60, None, True, techs)))
         assert got["label"] == "FPS · " + tag
     hidden = counter.fps_item(FpsState("ok", FpsReading(240, 60, None, True, ("dlss", "lsfg"))), show_tech=False)
-    assert hidden == {"id": "fps", "label": "FPS", "value": "240", "sub_label": "real", "sub": "60"}
+    assert hidden == {"id": "fps", "label": "FPS", "value": "240"}
     plain = counter.fps_item(FpsState("ok", FpsReading(142, None, None, False)))
     assert plain["label"] == "FPS" and plain["value"] == "142"  # no generation: no tag
     i18n.load("cs")
-    assert counter.fps_item(FpsState("ok", FpsReading(240, 60, None, True, ("afmf",))))["sub_label"] == "reálné"
+    assert counter.rfps_item(FpsState("ok", FpsReading(240, 60, None, True, ("afmf",))))["label"] == "RFPS"
     i18n.load("en")
 
 
@@ -482,3 +485,117 @@ def test_a_forgotten_monitor_falls_back_and_the_saved_position_ignores_the_foreg
     assert counter.counter_rect((2400, 300), "top-left", SIDE, 300, 48, 12, mons) == (2400, 300)
     # ... and is snapped onto a connected monitor only when its own monitor is gone
     assert counter.counter_rect((2400, 300), "top-left", MAIN, 300, 48, 12, [MAIN]) == (1620, 300)
+
+
+# --- defaults, migration, no blinking
+def test_default_items_are_what_other_widgets_do_not_show():
+    assert counter.DEFAULT_ITEMS == ("fps", "rfps", "fps_low") and Config().counter.items == list(counter.DEFAULT_ITEMS)
+    assert {"cpu_temp", "gpu_temp", "gpu_load", "clock"} <= set(counter.ITEMS)  # still available in Settings
+
+
+def test_old_default_item_list_is_migrated_once(tmp_path):
+    f = tmp_path / "l.json"
+    f.write_text(json.dumps({"counter": {"items": ["fps", "cpu_temp", "gpu_temp", "gpu_load"]}}))
+    assert Layout(f).load().counter["items"] == ["fps", "rfps", "fps_low"]
+    f.write_text(json.dumps({"counter": {"items": ["fps", "gpu_temp"]}}))  # customised: untouched
+    assert Layout(f).load().counter["items"] == ["fps", "gpu_temp"]
+    lay = Layout(f).load()  # the user picks the old set again later: already migrated once, so it stays
+    assert lay.set_counter(items=["fps", "cpu_temp", "gpu_temp", "gpu_load"]) and lay.save()
+    assert Layout(f).load().counter["items"] == ["fps", "cpu_temp", "gpu_temp", "gpu_load"]
+
+
+def test_rfps_cell_has_a_fixed_width_in_both_languages():
+    for lang in ("en", "cs"):
+        i18n.load(lang)
+        assert counter.item_width("rfps") >= counter.FPS_DIGITS * counter.CHAR_PX + counter.PAD_PX
+    i18n.load("en")
+    assert counter.strip_size(["fps", "rfps"]) == counter.strip_size(["rfps", "fps"])
+
+
+def test_fps_hold_keeps_the_last_value_through_gaps():
+    hold = counter.FpsHold(3.0)
+    good = FpsState("ok", FpsReading(100.0, None, 60.0, False))
+    gaps = [FpsState("ok"), FpsState("starting"), FpsState("error")]
+    shown = [hold.update(good, 0.0)]
+    for i, state in enumerate(gaps * 2):  # occasional missing readings, never two different outputs in a row
+        shown.append(hold.update(state, 0.4 * (i + 1)))
+    assert all(x.reading.displayed == 100.0 for x in shown)
+    fresh = FpsState("ok", FpsReading(90.0, None, None, False))
+    assert hold.update(fresh, 2.9).reading.displayed == 90.0
+    assert hold.update(FpsState("ok"), 5.0).reading.displayed == 90.0  # within the grace period
+    assert hold.update(FpsState("ok"), 6.0).reading.displayed is None  # after it: the dash
+    assert hold.update(FpsState("permission"), 6.1).status == "permission"  # a real problem shows at once
+    hold.update(fresh, 7.0)
+    assert hold.update(FpsState("off"), 7.1).status == "off" and hold.update(FpsState("ok"), 7.2).reading.displayed is None
+
+
+def _tracker(alive: dict):
+    calls = []
+
+    def visible(pid, mon, cover):
+        calls.append(pid)
+        return alive.get(pid, False)
+
+    return counter.GameTracker(visible), calls
+
+
+def test_game_kept_when_focus_moves_to_another_monitor_or_ls_covers_it():
+    tr, _ = _tracker({10: True})
+    mon = (-2560, 0, 0, 1440)
+    assert tr.update((10, mon, True)) == (10, mon)
+    for _ in range(5):  # focus on the other monitor / an LS window in front: no foreground game, game window still visible
+        assert tr.update(None) == (10, mon)
+
+
+def test_game_dropped_when_minimised_or_gone_and_switched_for_another_game():
+    alive = {10: True, 11: True}
+    tr, _ = _tracker(alive)
+    mon = (-2560, 0, 0, 1440)
+    tr.update((10, mon, True))
+    assert tr.update((11, (0, 0, 2560, 1440), True)) == (11, (0, 0, 2560, 1440))  # another game in front
+    alive[11] = False  # minimised / exited
+    assert tr.update(None) is None
+    assert tr.update(None) is None
+
+
+def test_visibility_probe_error_keeps_the_game():
+    def boom(*_a):
+        raise OSError("x")
+
+    tr = counter.GameTracker(boom)
+    tr.update((10, "m", True))
+    assert tr.update(None) == (10, "m")
+
+
+def test_ls_debounce_does_not_flap_and_does_not_restart_presentmon():
+    from ultimate_overlay.fps import FpsMonitor
+    from tests.test_fps import Runner, Clock
+
+    clock = [0.0]
+    deb = counter.LsDebounce(6.0, lambda: clock[0])
+    assert deb.value(10, True) is True  # first answer taken
+    clock[0] = 1.0
+    assert deb.value(10, False) is True  # a one-off miss
+    clock[0] = 2.0
+    assert deb.value(10, True) is True
+    clock[0] = 3.0
+    assert deb.value(10, False) is True
+    clock[0] = 8.0
+    assert deb.value(10, False) is True  # candidate since 3.0: 5 s, not yet
+    clock[0] = 10.0
+    assert deb.value(10, False) is False  # 7 s: flips
+    # stable input: PresentMon is started exactly once
+    runner = Runner()
+    mon = FpsMonitor("pm.exe", runner=runner, clock=Clock())
+    for _ in range(10):
+        mon.set_target(10, "g.exe", ("LosslessScaling.exe",))
+    assert len(runner.calls) == 1
+    mon.stop()
+
+
+def test_pick_mostly_covers():
+    from ultimate_overlay.screen import mostly_covers
+
+    mon = (-2560, 0, 0, 1440)
+    assert mostly_covers((-2560, 0, 0, 1440), mon) and mostly_covers((-2560, 0, 0, 1400), mon)
+    assert not mostly_covers((100, 100, 900, 700), mon) and not mostly_covers(None, mon)

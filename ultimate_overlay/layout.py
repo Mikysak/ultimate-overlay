@@ -112,7 +112,7 @@ def _section_from_json(data: object) -> SectionState:
 
 
 def _counter_from_json(data: object) -> dict:
-    from .counter import valid_corner, valid_items
+    from .counter import ITEMS_VERSION, migrate_items, valid_corner, valid_items
 
     out: dict = {}
     if isinstance(data, dict):
@@ -122,7 +122,10 @@ def _counter_from_json(data: object) -> dict:
             out["corner"] = data["corner"]
         items = valid_items(data.get("items"))
         if items is not None:
+            if data.get("items_v") != ITEMS_VERSION:  # once: the old default set becomes the new default
+                items = migrate_items(items)
             out["items"] = items
+            out["items_v"] = ITEMS_VERSION
         if isinstance(data.get("show_tech"), bool):
             out["show_tech"] = data["show_tech"]
         if isinstance(data.get("locked"), bool):
@@ -250,7 +253,7 @@ class Layout:
     def set_counter(self, enabled: object = None, corner: object = None, items: object = None,
                     show_tech: object = None, locked: object = None) -> bool:
         """Remember the mini counter choices (None = leave as is). False when a value is invalid (nothing changes)."""
-        from .counter import valid_corner, valid_items
+        from .counter import ITEMS_VERSION, valid_corner, valid_items
 
         new: dict = {}
         if enabled is not None:
@@ -266,6 +269,7 @@ class Layout:
             if ok is None:
                 return False
             new["items"] = ok
+            new["items_v"] = ITEMS_VERSION
         if show_tech is not None:
             if not isinstance(show_tech, bool):
                 return False

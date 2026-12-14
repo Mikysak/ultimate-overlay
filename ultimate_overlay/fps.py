@@ -20,6 +20,10 @@ and prints one CSV row per frame that reached the display. Columns used (matched
   LosslessScaling.exe` (a PID filter cannot be combined with names: the PID wins, checked live). The game is then
   measured by its PRESENT cadence (its own display column is meaningless under the Lossless Scaling window) and the
   outermost layer's display rate is the number shown: see `combine` (technologies stack: DLSS FG x LSFG ...).
+* If PresentMon shows no Lossless Scaling rows (its presents are not always visible), the displayed number is ESTIMATED
+  from the active profile in its Settings.xml (`parse_ls_profile`, `estimate_output`): adaptive = target, fixed = real x
+  multiplier, capped by the monitor's refresh rate; `FpsReading.estimated` (the counter prefixes `~`). The real FPS is
+  always the game's own present rate. Measured Lossless Scaling rows win over the estimate.
 * Driver frame generation without markers (NVIDIA Smooth Motion; AFMF is marked) is NOT detectable: PresentMon rows
   are per application present, MsBetweenPresents and MsBetweenDisplayChange derive from the same rows, so they never
   diverge when the driver inserts flips. It is documented as a limitation, not guessed.
@@ -180,6 +184,7 @@ class FpsReading:
     low1: float | None = None  # 1 % low of the real frame rate
     generated: bool = False
     techs: tuple[str, ...] = ()  # layers of frame generation seen, innermost first (keys of TECH_LABELS)
+    estimated: bool = False  # `displayed` is computed from the Lossless Scaling settings, not measured
 
 
 class FpsAggregator:
@@ -279,6 +284,116 @@ def combine(game: FpsReading, ls: FpsReading | None) -> FpsReading:
     if real > out * REAL_TOLERANCE:
         return FpsReading(out)
     return FpsReading(out, min(real, out), game.low1, True, tuple(k for k in TECH_ORDER if k in {*game.techs, "lsfg"}))
+
+
+# --- Lossless Scaling settings (PresentMon cannot see its presents in every session: estimate from the profile)
+@dataclass(frozen=True)
+class LsProfile:
+    """What the active Lossless Scaling profile does to the frame rate. `adaptive` = frame generation up to `target`
+    fps; otherwise a fixed `multiplier` (X2 / X3 / X4 of LSFG 2, the multiplier of LSFG 3). Never holds a path."""
+    adaptive: bool
+    target: float | None = None
+    multiplier: float | None = None
+
+
+def _float(text: str | None) -> float | None:
+    try:
+        value = float((text or "").strip().replace(",", "."))
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def parse_ls_profile(xml_text: str, game_exe: str) -> LsProfile | None:
+    """The frame-generation behaviour of the profile that applies to `game_exe` in a Lossless Scaling `Settings.xml`:
+    the game's own profile (its `Path` ends with the exe name), else the default profile (no `Path`). None = frame
+    generation is off in it, the file is unreadable or the mode is unknown."""
+    import xml.etree.ElementTree as ET  # nosec B405 - the user's own local settings file, read only
+
+    try:
+        root = ET.fromstring(xml_text)  # nosec B314
+    except ET.ParseError:
+        return None
+    profiles = list(root.iter("Profile"))
+    wanted = game_exe.strip().lower()
+    chosen = default = None
+    for prof in profiles:
+        path = (prof.findtext("Path") or "").strip().replace("/", "\\")
+        if not path:
+            default = default if default is not None else prof
+        elif wanted and path.rsplit("\\", 1)[-1].lower() == wanted and chosen is None:
+            chosen = prof
+    prof = chosen if chosen is not None else default
+    if prof is None:
+        return None
+    kind = (prof.findtext("FrameGeneration") or "").strip().upper()
+    if kind == "LSFG3":
+        if (prof.findtext("LSFG3Mode1") or "").strip().upper() == "ADAPTIVE":
+            target = _float(prof.findtext("LSFG3Target"))
+            return LsProfile(True, target=target) if target else None
+        mult = _float(prof.findtext("LSFG3Multiplier"))
+        return LsProfile(False, multiplier=mult) if mult and mult > 1 else None
+    if kind == "LSFG2":
+        mode = (prof.findtext("LSFG2Mode") or "").strip().upper().lstrip("X")
+        mult = _float(mode)
+        return LsProfile(False, multiplier=mult) if mult and mult > 1 else None
+    return None
+
+
+class LsSettings:
+    """Reads the Lossless Scaling settings (re-read only when the file changed). Nothing from it is ever logged."""
+
+    def __init__(self, path: str | Path | None = None) -> None:
+        self._path = Path(path) if path else None
+        self._mtime = -1.0
+        self._text = ""
+
+    def _file(self) -> Path | None:
+        if self._path is not None:
+            return self._path
+        import os
+
+        base = os.environ.get("LOCALAPPDATA")
+        return Path(base) / "Lossless Scaling" / "Settings.xml" if base else None
+
+    def profile(self, game_exe: str) -> LsProfile | None:
+        f = self._file()
+        try:
+            if f is None:
+                return None
+            mtime = f.stat().st_mtime
+            if mtime != self._mtime:
+                self._text, self._mtime = f.read_text(encoding="utf-8-sig", errors="replace"), mtime
+        except OSError:
+            return None
+        return parse_ls_profile(self._text, game_exe)
+
+
+def estimate_output(real: float, profile: LsProfile | None, refresh_hz: float | None) -> float | None:
+    """The frame rate Lossless Scaling puts out: adaptive = its target, fixed = real x multiplier, both capped by the
+    refresh rate of the game's monitor and never below the real rate. None = no frame generation configured."""
+    if profile is None or real <= 0:
+        return None
+    out = profile.target if profile.adaptive else (real * profile.multiplier if profile.multiplier else None)
+    if out is None:
+        return None
+    if refresh_hz and refresh_hz > 0:
+        out = min(out, refresh_hz)
+    return max(out, real)
+
+
+def combine_estimated(game: FpsReading, profile: LsProfile | None, refresh_hz: float | None) -> FpsReading:
+    """Lossless Scaling's presents are not in the data (running as administrator hides them from a normal PresentMon):
+    real = the game's present rate, displayed = `estimate_output` flagged `estimated`. Without a usable profile or when
+    the estimate is not clearly above the game's rate, the game's own reading."""
+    if game.displayed is None:
+        return game
+    real = game.real if game.generated and game.real is not None else game.displayed
+    out = estimate_output(real, profile, refresh_hz)
+    if out is None or out < real * LS_MIN_RATIO:
+        return game
+    return FpsReading(round(out, 1), round(real, 1), game.low1, True,
+                      tuple(k for k in TECH_ORDER if k in {*game.techs, "lsfg"}), True)
 
 
 # --- process handling
@@ -433,6 +548,9 @@ class FpsMonitor:
         self._status = "off"
         self._gen = 0  # bumped on every start / stop: a reader thread of an older process ignores what it reads
         self._retry_at = 0.0
+        self._ls_profile: Callable[[], LsProfile | None] | None = None  # active Lossless Scaling profile (estimate)
+        self._refresh: Callable[[], float | None] | None = None  # refresh rate of the game's monitor
+        self._last_mode: tuple | None = None
 
     def available(self) -> bool:
         return self._runner is not _Popen or self.exe.is_file()
@@ -441,9 +559,13 @@ class FpsMonitor:
         with self._lock:
             return self._pid
 
-    def set_target(self, pid: int | None, game_name: str | None = None, ls_names: tuple[str, ...] = ()) -> None:
+    def set_target(self, pid: int | None, game_name: str | None = None, ls_names: tuple[str, ...] = (),
+                   ls_profile: Callable[[], LsProfile | None] | None = None,
+                   refresh: Callable[[], float | None] | None = None) -> None:
         """`ls_names` (with `game_name`) = Lossless Scaling is scaling the game: PresentMon then also reports its
-        process. A change of that set restarts PresentMon (rare: Lossless Scaling started / stopped)."""
+        process. A change of that set restarts PresentMon (rare: Lossless Scaling started / stopped). `ls_profile` /
+        `refresh` feed the estimate used while Lossless Scaling's own rows are missing."""
+        self._ls_profile, self._refresh = ls_profile, refresh
         names = (game_name, *ls_names) if (pid is not None and game_name and ls_names) else ()
         with self._lock:
             now = self._clock()
@@ -471,13 +593,29 @@ class FpsMonitor:
                 return FpsState(status, FpsReading())
             now = self._clock()
             if not self._names:
+                self._log_mode("pid", False)
                 return FpsState(status, self._agg.reading(now))
-            ls = self._ls.reading(now)
-            if ls.displayed is None:
-                ls = self._ls.reading(now, "present")  # display column all NA (composed window)
-            if ls.displayed is None:  # Lossless Scaling is not presenting: the plain game
-                return FpsState(status, self._agg.reading(now))
-            return FpsState(status, combine(self._agg.reading(now, "present"), ls))
+            game = self._agg.reading(now, "present")  # the game's own presents: real FPS, whatever LS does
+            # 14. 12. 2026 live: Lossless Scaling rows reach an unelevated session only now and then (adaptive mode,
+            # lost ETW events), so a measured LS rate flipped between ~165, the game's rate and nothing - the counter
+            # jumped and RFPS showed the displayed value. The LS output therefore always comes from its profile
+            # (adaptive target / multiplier, capped by the refresh rate) and is marked estimated.
+            try:
+                profile = self._ls_profile() if self._ls_profile else None
+                refresh = self._refresh() if self._refresh else None
+            except Exception:  # noqa: BLE001
+                profile, refresh = None, None
+            out = combine_estimated(game, profile, refresh)
+            self._log_mode("name", False, out.estimated)
+            return FpsState(status, out)
+
+    def _log_mode(self, mode: str, ls_rows: bool, estimated: bool = False) -> None:
+        """INFO once per change: PID or name mode, whether Lossless Scaling rows are measured, whether FPS is estimated."""
+        key = (self._pid, mode, ls_rows, estimated)
+        if key != self._last_mode:
+            self._last_mode = key
+            log.info("FPS mode: %s filter, pid %s, Lossless Scaling rows %s, estimated %s", mode, self._pid,
+                     "measured" if ls_rows else "none", estimated)
 
     def stop(self) -> None:
         """Stop PresentMon and close its trace session (a killed process could leave the session behind)."""

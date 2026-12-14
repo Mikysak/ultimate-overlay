@@ -105,8 +105,9 @@ class FakeController:
     def counter_info(self) -> dict:
         return self.counter.info()
 
-    def counter_payload(self) -> dict:
-        return counter_mod.payload(self.counter.settings(), self.fps, self.sample, "14:32")
+    def counter_payload(self, shift: int = 1) -> dict:
+        fps = self.fps if shift else FpsState("ok", FpsReading(143.0, 72.0, 59.0, True, ("dlss", "lsfg")))
+        return counter_mod.payload(self.counter.settings(), fps, self.sample, "14:32")
 
     def language_setting(self) -> str:
         return self._lang
@@ -146,7 +147,7 @@ def build_cases() -> list[dict]:
                 other_i18n["lang"] = other
                 i18n.load(lang)
                 cases.append({"name": f"{lang}/{layout}/{section or 'panel'}/{name}", "section": section, "init": init,
-                              "snapshot": snap, "counter": ctl.counter_payload(), "other_i18n": other_i18n, "fallback": api.i18n_fallback(),
+                              "snapshot": snap, "counter": ctl.counter_payload(), "counter2": ctl.counter_payload(0), "other_i18n": other_i18n, "fallback": api.i18n_fallback(),
                               "layout_info": layout_info})
     i18n.load("en")
     return cases

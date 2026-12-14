@@ -12,24 +12,28 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import ROOT, CounterConfig
-from .fps import LS_EXE, TECH_LABELS, FpsMonitor, FpsState, choose_target
+from .fps import LS_EXE, TECH_LABELS, FpsMonitor, FpsState, LsSettings, choose_target
 from .i18n import t
 from .layout import clamp_to_monitors
 
 log = logging.getLogger(__name__)
 
-ITEMS = ("fps", "fps_low", "cpu_temp", "gpu_temp", "gpu_load", "clock")  # also the order on the strip
+ITEMS = ("fps", "rfps", "fps_low", "cpu_temp", "gpu_temp", "gpu_load", "clock")  # also the order on the strip
+DEFAULT_ITEMS = ("fps", "rfps", "fps_low")  # what the other widgets do not show (temperatures / load are in "PC performance")
+OLD_DEFAULT_ITEMS = ("fps", "cpu_temp", "gpu_temp", "gpu_load")  # the default before 0.2.1: a saved list equal to it is migrated
+ITEMS_VERSION = 2  # layout.json: saved item lists of an older version get the one-time default migration
+HOLD_S = 3.0  # a reading that goes missing for a moment keeps showing its last value this long (no blinking)
 CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 SENSOR_PERIOD_S = 2.0  # the health watch samples at least this often while the counter is visible
 LOOP_S = 1.0
 HEIGHT = 48  # logical pixels: card with a label line over a value line (5 px padding + 1 px border each side)
 CHAR_PX, LABEL_PX, PAD_PX = 10, 7, 23  # mono 16 px value char, 9 px spaced caps label char, padding + divider per item
-SUB_CHAR_PX, SUB_GAP_PX, WARN_MIN_PX = 6, 6, 84  # 10 px mono "real 71" sub-slot of the FPS cell, gap before it, room for a wrapped warning
-FPS_DIGITS, REAL_DIGITS, MAX_FPS = 4, 3, 9999
+WARN_MIN_PX = 84  # room for a wrapped warning in the FPS cell
+FPS_DIGITS, MAX_FPS = 4, 9999
 # The width of every cell is RESERVED for its worst case so the strip never changes size or shifts with the readings:
 # characters of the value line (and the label line, from the active language) per item.
-VALUE_CHARS = {"fps_low": 4, "cpu_temp": 5, "gpu_temp": 5, "gpu_load": 4, "clock": 5}  # 9999, 100°C, 100%, 00:00
-LABEL_KEYS = {"fps_low": "counter.low", "cpu_temp": "counter.cpu", "gpu_temp": "counter.gpu", "gpu_load": "counter.gpu_load"}
+VALUE_CHARS = {"rfps": 4, "fps_low": 4, "cpu_temp": 5, "gpu_temp": 5, "gpu_load": 4, "clock": 5}  # 9999, 100°C, 100%, 00:00
+LABEL_KEYS = {"rfps": "counter.rfps", "fps_low": "counter.low", "cpu_temp": "counter.cpu", "gpu_temp": "counter.gpu", "gpu_load": "counter.gpu_load"}
 MARGIN = 12
 
 
@@ -42,6 +46,14 @@ def valid_items(value: object) -> list[str] | None:
     if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) and v in ITEMS for v in value):
         return None
     return [i for i in ITEMS if i in value]
+
+
+def migrate_items(items: object) -> list[str] | None:
+    """A saved list equal to the old default (FPS + temperatures + load) becomes the new default once; anything the
+    user customised (or an invalid value) is returned unchanged. None for a non-list."""
+    if not isinstance(items, list):
+        return None
+    return list(DEFAULT_ITEMS) if sorted(items) == sorted(OLD_DEFAULT_ITEMS) else items
 
 
 def effective(cfg: CounterConfig, saved: dict) -> dict:
@@ -84,9 +96,9 @@ def tag_chars() -> int:
 
 def item_width(item: str, show_tech: bool = True) -> int:
     """Fixed width (logical px, padding included) of one cell: its worst case in the active language, independent of
-    the current reading. The FPS cell is [4 digits][small "real 999" slot] under a label line that may carry the tag."""
+    the current reading. The FPS cell is `~` + 4 digits under a label line that may carry the technology tag."""
     if item == "fps":
-        content = FPS_DIGITS * CHAR_PX + SUB_GAP_PX + (len(t("counter.real")) + 1 + REAL_DIGITS) * SUB_CHAR_PX
+        content = (FPS_DIGITS + 1) * CHAR_PX
         if show_tech:
             content = max(content, tag_chars() * LABEL_PX)
         return max(content, WARN_MIN_PX) + PAD_PX
@@ -96,9 +108,8 @@ def item_width(item: str, show_tech: bool = True) -> int:
 
 
 def fps_item(state: FpsState, show_tech: bool = True) -> dict:
-    """The FPS item: the displayed FPS as the value and, with frame generation, `real 71` in a fixed sub-slot next to it
-    (`sub_label` / `sub`); or why there is no number. The technology tag goes after the label (`FPS · DLSS FG + LSFG`)
-    unless the user turned it off."""
+    """The FPS cell: the displayed FPS (`~71` when it is estimated from the Lossless Scaling settings), or why there is
+    no number. The technology tag goes after the label (`FPS · DLSS FG + LSFG`) unless the user turned it off."""
     if state.status == "permission":
         return {"id": "fps", "label": "", "value": t("counter.fps.permission"), "warn": True, "wrap": True}
     if state.status == "missing":
@@ -106,16 +117,44 @@ def fps_item(state: FpsState, show_tech: bool = True) -> dict:
     r = state.reading
     if state.status != "ok" or r.displayed is None:
         return {"id": "fps", "label": t("counter.fps"), "value": "–"}
-    row = {"id": "fps", "label": t("counter.fps"), "value": _whole(r.displayed, MAX_FPS)}
-    if r.generated and r.real is not None:
-        row["sub_label"], row["sub"] = t("counter.real"), _whole(r.real, 10 ** REAL_DIGITS - 1)  # fixed sub-slot
-        if show_tech:
-            row["label"] += " · " + tech_tag(r.techs)
+    row = {"id": "fps", "label": t("counter.fps"), "value": ("~" if r.estimated else "") + _whole(r.displayed, MAX_FPS)}
+    if r.generated and r.real is not None and show_tech:
+        row["label"] += " · " + tech_tag(r.techs)
     return row
 
 
+def rfps_item(state: FpsState) -> dict:
+    """RFPS = the game's real (rendered) FPS; without frame generation it equals the FPS cell, so the cell never goes away."""
+    r = state.reading
+    value = "–"
+    if state.status == "ok" and r.displayed is not None:
+        value = _whole(r.real if (r.generated and r.real is not None) else r.displayed, MAX_FPS)
+    return {"id": "rfps", "label": t("counter.rfps"), "value": value}
+
+
+class FpsHold:
+    """Keeps the last good FPS state for `HOLD_S` seconds when a tick has no reading (an empty 1 s window, PresentMon
+    restarting): the counter never flips between a number and an empty cell on consecutive ticks. A permission /
+    missing problem is shown at once."""
+
+    def __init__(self, hold_s: float = HOLD_S) -> None:
+        self.hold_s = hold_s
+        self._last: FpsState | None = None
+        self._at = 0.0
+
+    def update(self, state: FpsState, now: float) -> FpsState:
+        if state.status in ("ok", "starting") and state.reading.displayed is not None:
+            self._last, self._at = state, now
+            return state
+        if state.status in ("ok", "starting", "error") and self._last is not None and now - self._at <= self.hold_s:
+            return self._last
+        if state.status == "off":
+            self._last = None
+        return state
+
+
 def build_items(items: list[str], fps: FpsState, sample: dict | None, clock: str, show_tech: bool = True) -> list[dict]:
-    """What the strip shows, in order: [{id, label, value, w, warn?, sub?}] (texts already in the active language; `w` =
+    """What the strip shows, in order: [{id, label, value, w, warn?}] (texts already in the active language; `w` =
     the cell's fixed width, see `item_width`)."""
     sample = sample or {}
     gpu = main_gpu(sample)
@@ -123,6 +162,8 @@ def build_items(items: list[str], fps: FpsState, sample: dict | None, clock: str
     for item in items:
         if item == "fps":
             out.append(fps_item(fps, show_tech))
+        elif item == "rfps":
+            out.append(rfps_item(fps))
         elif item == "fps_low":
             low = fps.reading.low1 if fps.status == "ok" else None
             out.append({"id": item, "label": t("counter.low"), "value": _whole(low, MAX_FPS) if low is not None else "–"})
@@ -237,6 +278,65 @@ class LosslessProbe:
         return self._names(pid).lower() == LS_EXE.lower()
 
 
+class GameTracker:
+    """The game whose FPS is measured, independent of the keyboard focus. A game detected in the foreground (full-screen
+    on its monitor, see `fps.choose_target`) is remembered with its monitor and stays the target while `visible(pid,
+    monitor, cover)` says it still has a visible, not minimised window (a Lossless Scaling window above it does not
+    matter: the game's own window is still visible) - the user may click on another monitor. Another game in the
+    foreground replaces it; a closed / minimised / hidden game is dropped."""
+
+    def __init__(self, visible: Callable[[int, Any, bool], bool]) -> None:
+        self._visible = visible
+        self.pid: int | None = None
+        self.monitor: Any = None
+        self.cover = True
+
+    def update(self, foreground: tuple[int, Any, bool] | None) -> tuple[int, Any] | None:
+        """`foreground` = (pid, monitor, covers_monitor) of a game in front now, or None. Returns (pid, monitor) of the
+        game to measure, or None."""
+        if foreground is not None:
+            self.pid, self.monitor, self.cover = foreground
+        elif self.pid is not None:
+            try:
+                alive = self._visible(self.pid, self.monitor, self.cover)
+            except Exception:  # noqa: BLE001
+                log.debug("Game visibility check failed", exc_info=True)
+                alive = True  # an unknown answer keeps the game (no flapping on a hiccup)
+            if not alive:
+                log.info("Game %s no longer visible: not measured", self.pid)
+                self.pid, self.monitor = None, None
+        return (self.pid, self.monitor) if self.pid is not None else None
+
+    def reset(self) -> None:
+        self.pid, self.monitor = None, None
+
+
+class LsDebounce:
+    """The "Lossless Scaling is over the game" answer flips only after the new value has held for `hold_s` (a window
+    that appears for a moment must not switch PresentMon between PID and name mode and restart it). The first answer
+    for a (new) game is taken as is."""
+
+    def __init__(self, hold_s: float = 6.0, clock: Callable[[], float] = time.monotonic) -> None:
+        self.hold_s, self._clock = hold_s, clock
+        self._key: Any = None
+        self._state = False
+        self._cand: bool | None = None
+        self._since = 0.0
+
+    def value(self, key: Any, raw: bool) -> bool:
+        now = self._clock()
+        if key != self._key:
+            self._key, self._state, self._cand = key, raw, None
+            return raw
+        if raw == self._state:
+            self._cand = None
+        elif self._cand != raw:
+            self._cand, self._since = raw, now
+        elif now - self._since >= self.hold_s:
+            self._state, self._cand = raw, None
+        return self._state
+
+
 class CounterManager:
     """Owns the counter window, the FPS source and the 1 s loop. The loop sleeps (no work at all) while the counter is
     off. Window work happens on the loop thread / the hotkey thread through Win32 calls only, never on the UI thread."""
@@ -249,6 +349,11 @@ class CounterManager:
         self.fps = monitor or FpsMonitor(self._exe_path())
         self.window: Any = None
         self._probe = LosslessProbe()
+        self._ls_settings = LsSettings()
+        self._hold = FpsHold()
+        self._tracker: GameTracker | None = None
+        self._ls_debounce = LsDebounce()
+        self._tick_no = 0
         self._game_names: dict[int, str] = {}
         self._on = False  # "Show the counter" (the widget is part of the overlay)
         self._hidden_by_overlay = False  # the main hotkey hid everything: the counter waits for the next showing
@@ -344,6 +449,8 @@ class CounterManager:
         self._apply_sampler(vis)
         if not vis:
             self.fps.set_target(None)
+            if self._tracker is not None:
+                self._tracker.reset()
             self._hide()
         self._wake.set()
 
@@ -439,18 +546,31 @@ class CounterManager:
         rect, mon, cls, pid = screen.foreground_info()
         if pid != os.getpid():  # our own window in front says nothing about the game
             self._game = screen.is_game_window(rect, mon, cls, pid, os.getpid())
-        if pid != os.getpid() and not (pid and self._probe.is_lossless(pid)):  # own / Lossless Scaling window in front: keep
-            target = choose_target(rect, mon, cls, pid, os.getpid(), self.cfg.counter.any_window)
+        if self._tracker is None:
+            self._tracker = GameTracker(screen.process_window_visible)
+        fg = None
+        if pid != os.getpid() and not (pid and self._probe.is_lossless(pid)):  # own / Lossless Scaling in front: no news
+            found = choose_target(rect, mon, cls, pid, os.getpid(), self.cfg.counter.any_window)
+            if found is not None:
+                fg = (found, mon, tuple(rect or ()) == tuple(mon or ()) or screen.mostly_covers(rect, mon))
+        cur = self._tracker.update(fg)
+        game_mon = None
+        if cur is None:
+            self.fps.set_target(None)
+        else:
+            target, game_mon = cur
             name, ls = None, ()
-            if target is not None and self._probe.active(mon):
+            if self._ls_debounce.value(target, self._probe.active(game_mon)):
                 name = self._game_name(target)
                 ls = (LS_EXE,) if name else ()
-            self.fps.set_target(target, name, ls)
+            self.fps.set_target(target, name, ls, (lambda n=name: self._ls_settings.profile(n or "")) if ls else None,
+                                (lambda m=game_mon: screen.refresh_rate(m)) if ls else None)
         s = self.settings()
-        data = payload(s, self.fps.state(), self._sample(), time.strftime("%H:%M"))
+        data = payload(s, self._hold.update(self.fps.state(), time.monotonic()), self._sample(), time.strftime("%H:%M"))
         with self._lock:
             self._payload = data
-        game_mon = mon if (mon and self.fps.target() is not None and tuple(rect or ()) == tuple(mon)) else None
+        if self.fps.target() is None:
+            game_mon = None
         area, self._game_monitor = pick_area(game_mon, self._game_monitor, screen.monitor_work_areas(), screen.work_area())
         self._place(s["corner"], area, strip_size(s["items"], s.get("show_tech", True)))
 
@@ -484,9 +604,15 @@ class CounterManager:
             return  # the user is dragging it / just dropped it: the new place is saved, leave the window alone
         x, y = counter_rect(saved_position(self.layout.counter), corner, area, w, h, round(MARGIN * scale),
                             screen.monitor_work_areas())
-        # HWND_TOPMOST again every second (a borderless game may sit above), SWP_NOACTIVATE; never SWP_SHOWWINDOW
-        screen._u32().SetWindowPos(ctypes.c_void_p(hwnd), ctypes.c_void_p(-1), x, y, w, h, 0x0010)
-        self._placed = (x, y, w, h)
+        # Same place and size: nothing to move. HWND_TOPMOST is re-asserted every 5th tick only (a borderless game may
+        # sit above) with SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE: no repaint, so the strip does not flash.
+        # Never SWP_SHOWWINDOW.
+        self._tick_no += 1
+        if self._placed is None or self._placed != (x, y, w, h):
+            screen._u32().SetWindowPos(ctypes.c_void_p(hwnd), ctypes.c_void_p(-1), x, y, w, h, 0x0010)
+            self._placed = (x, y, w, h)
+        elif self._tick_no % 5 == 0:
+            screen._u32().SetWindowPos(ctypes.c_void_p(hwnd), ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0013)
         if first or not user32.IsWindowVisible(ctypes.c_void_p(hwnd)):
             user32.ShowWindow(ctypes.c_void_p(hwnd), 4)  # SW_SHOWNOACTIVATE
 

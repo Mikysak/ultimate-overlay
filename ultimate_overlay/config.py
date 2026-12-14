@@ -104,11 +104,11 @@ class UiConfig:
 
 @dataclass
 class CounterConfig:
-    """The always-visible in-game mini counter (FPS from PresentMon, temperatures, GPU load, clock)."""
+    """The always-visible in-game mini counter (FPS / RFPS / 1 % low from PresentMon; optional temperatures, GPU load, clock)."""
     enabled: bool = False  # toggled by `hotkey`; the choice made in the overlay is saved in data/layout.json
     hotkey: str = "ctrl+shift+f"  # toggles only the counter; "" = no hotkey
     corner: str = "top-left"  # top-left | top-right | bottom-left | bottom-right (of the monitor of the game)
-    items: list = field(default_factory=lambda: ["fps", "cpu_temp", "gpu_temp", "gpu_load"])
+    items: list = field(default_factory=lambda: ["fps", "rfps", "fps_low"])
     opacity: float = 0.85  # 0.2 - 1.0
     presentmon_path: str = "tools/presentmon/PresentMon-2.6.1-x64.exe"  # scripts\\get_presentmon.py downloads it
     any_window: bool = False  # also count the FPS of a windowed (not full-monitor) foreground window

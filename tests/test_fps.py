@@ -499,9 +499,10 @@ def test_monitor_routes_rows_by_process_and_restarts_when_lossless_scaling_appea
     mon = FpsMonitor("pm.exe", runner=runner, clock=clock)
     mon.set_target(4242, "game.exe", ())
     assert "--process_id" in runner.calls[0]
-    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",))  # Lossless Scaling starts scaling: new filter
+    prof = (lambda: fps.LsProfile(True, target=140.0), lambda: 165.0)
+    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",), *prof)  # Lossless Scaling starts scaling: new filter
     assert len(runner.calls) == 2 and runner.procs[0].killed and "--process_name" in runner.calls[1]
-    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",))
+    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",), *prof)
     assert len(runner.calls) == 2  # unchanged: no restart
     p = runner.procs[1]
     p.push_bom()
@@ -525,4 +526,99 @@ def test_name_mode_without_lossless_rows_is_the_plain_game():
     wait_for(lambda: mon.state().reading.generated)
     r = mon.state().reading
     assert r.techs == ("afmf",) and r.displayed == pytest.approx(120.0, abs=1.0) and r.real == pytest.approx(60.0, abs=1.0)
+    mon.stop()
+
+
+# --- Lossless Scaling not visible to PresentMon: real FPS from the game's presents, displayed from the LS settings
+SETTINGS_XML = """<Settings><GameProfiles>
+<Profile><Title>Default</Title><AutoScale>false</AutoScale><LSFG2Mode>X2</LSFG2Mode><LSFG3Mode1>ADAPTIVE</LSFG3Mode1>
+<LSFG3Multiplier>2</LSFG3Multiplier><LSFG3Target>120</LSFG3Target><FrameGeneration>LSFG3</FrameGeneration></Profile>
+<Profile><Title>Isekai</Title><Path>C:\\Games\\Isekai\\IsekaiWaifuOverlord.exe</Path><LSFG3Mode1>ADAPTIVE</LSFG3Mode1>
+<LSFG3Multiplier>2.1</LSFG3Multiplier><LSFG3Target>165</LSFG3Target><FrameGeneration>LSFG3</FrameGeneration></Profile>
+<Profile><Title>Fixed</Title><Path>D:\\x\\fixed.exe</Path><LSFG3Mode1>FIXED</LSFG3Mode1><LSFG3Multiplier>2.5</LSFG3Multiplier>
+<LSFG3Target>165</LSFG3Target><FrameGeneration>LSFG3</FrameGeneration></Profile>
+<Profile><Title>Old</Title><Path>D:\\x\\old.exe</Path><LSFG2Mode>X3</LSFG2Mode><FrameGeneration>LSFG2</FrameGeneration></Profile>
+<Profile><Title>Off</Title><Path>D:\\x\\off.exe</Path><FrameGeneration>Off</FrameGeneration></Profile>
+</GameProfiles></Settings>"""
+
+
+def test_ls_profile_is_picked_by_the_games_exe_name_else_the_default():
+    p = fps.parse_ls_profile
+    assert p(SETTINGS_XML, "isekaiwaifuoverlord.exe") == fps.LsProfile(True, target=165.0)
+    assert p(SETTINGS_XML, "Other.exe") == fps.LsProfile(True, target=120.0)  # default profile (no Path)
+    assert p(SETTINGS_XML, "fixed.exe") == fps.LsProfile(False, multiplier=2.5)
+    assert p(SETTINGS_XML, "old.exe") == fps.LsProfile(False, multiplier=3.0)
+    assert p(SETTINGS_XML, "off.exe") is None and p("<broken", "x.exe") is None
+
+
+def test_ls_estimate_adaptive_fixed_and_refresh_cap():
+    adaptive, fixed = fps.LsProfile(True, target=165.0), fps.LsProfile(False, multiplier=3.0)
+    assert fps.estimate_output(102.0, adaptive, 165.0) == 165.0
+    assert fps.estimate_output(102.0, adaptive, 144.0) == 144.0  # capped by the monitor
+    assert fps.estimate_output(102.0, fixed, 240.0) == 240.0
+    assert fps.estimate_output(50.0, fixed, 240.0) == 150.0
+    assert fps.estimate_output(200.0, adaptive, 165.0) == 200.0  # never below the real rate
+    assert fps.estimate_output(60.0, None, 165.0) is None
+
+
+def test_name_mode_game_rows_only_real_fps_is_the_present_rate_and_fps_is_estimated():
+    """The user's case: game rows only (~102 presents/s, Independent Flip: MsBetweenDisplayChange is 0 for nearly every
+    row), no Lossless Scaling rows. The old fallback measured the DISPLAY column (a couple of rows per second -> 2)."""
+    runner, clock = Runner(), Clock()
+    mon = FpsMonitor("pm.exe", runner=runner, clock=clock)
+    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",), lambda: fps.LsProfile(True, target=165.0), lambda: 165.0)
+    rows = [mrow("game.exe", 4242, "Application", 9.8, "0" if i % 50 else "490") for i in range(420)]
+    p = runner.procs[0]
+    p.push_bom()
+    p.push(HEADER + "\r\n" + "\r\n".join(rows) + "\r\n")
+    wait_for(lambda: mon.state().reading.displayed is not None)
+    r = mon.state().reading
+    assert r.real == pytest.approx(102.0, abs=2.0) and r.displayed == 165.0 and r.estimated and r.generated
+    assert r.techs == ("lsfg",)
+    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",), None, None)  # no settings: the plain game, not guessed
+    r = mon.state().reading
+    assert not r.estimated and r.real is None and r.displayed == pytest.approx(102.0, abs=2.0)
+    mon.stop()
+
+
+def test_lossless_output_always_comes_from_the_profile_even_with_ls_rows():
+    runner, clock = Runner(), Clock()
+    mon = FpsMonitor("pm.exe", runner=runner, clock=clock)
+    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",), lambda: fps.LsProfile(True, target=165.0), lambda: 165.0)
+    p = runner.procs[0]
+    p.push_bom()
+    p.push(HEADER + "\r\n" + "\r\n".join(game_rows(70, display_na=True) + ls_rows(140)) + "\r\n")
+    wait_for(lambda: mon.state().reading.techs == ("lsfg",))
+    r = mon.state().reading
+    # measured LS rows arrive only now and then in a live session: the profile estimate is used for stability
+    assert r.estimated and r.displayed == pytest.approx(165.0, abs=1.0) and r.real == pytest.approx(70.0, abs=1.0)
+    mon.stop()
+
+
+def test_estimate_needs_clear_frame_generation():
+    game = fps.FpsReading(150.0, None, 100.0, False)
+    assert fps.combine_estimated(game, fps.LsProfile(True, target=165.0), 165.0) == game  # 165 / 150 < 1.3: no LSFG
+    assert fps.combine_estimated(fps.FpsReading(), fps.LsProfile(True, target=165.0), 165.0) == fps.FpsReading()
+
+
+def test_live_case_game_119_under_adaptive_ls_165_shows_fps_165_rfps_119():
+    """Game rows only (119 presents/s, display deltas present, PID 28020), LS adaptive 165, monitor 165 Hz."""
+    from ultimate_overlay import counter
+
+    runner, clock = Runner(), Clock()
+    mon = FpsMonitor("pm.exe", runner=runner, clock=clock)
+    mon.set_target(28020, "IsekaiWaifuOverlord.exe", ("LosslessScaling.exe",), lambda: fps.LsProfile(True, target=165.0),
+                   lambda: 165.0)
+    rows = [mrow("IsekaiWaifuOverlord.exe", 28020, "Application", 1000 / 119.2, 1000 / 119.2) for _ in range(600)]
+    p = runner.procs[0]
+    p.push_bom()
+    p.push(HEADER + "\r\n" + "\r\n".join(rows) + "\r\n")
+    wait_for(lambda: mon.state().reading.displayed is not None)
+    st = mon.state()
+    r = st.reading
+    assert r.displayed == 165.0 and r.estimated and r.generated and r.techs == ("lsfg",)
+    assert r.real == pytest.approx(119.2, abs=1.0)
+    cells = {c["id"]: c for c in counter.build_items(["fps", "rfps"], st, None, "12:00")}
+    assert cells["fps"]["value"] == "~165" and "LSFG" in cells["fps"]["label"]
+    assert cells["rfps"]["value"] == "119"
     mon.stop()
