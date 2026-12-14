@@ -103,6 +103,18 @@ class UiConfig:
 
 
 @dataclass
+class CounterConfig:
+    """The always-visible in-game mini counter (FPS from PresentMon, temperatures, GPU load, clock)."""
+    enabled: bool = False  # toggled by `hotkey`; the choice made in the overlay is saved in data/layout.json
+    hotkey: str = "ctrl+shift+f"  # toggles only the counter; "" = no hotkey
+    corner: str = "top-left"  # top-left | top-right | bottom-left | bottom-right (of the monitor of the game)
+    items: list = field(default_factory=lambda: ["fps", "cpu_temp", "gpu_temp", "gpu_load"])
+    opacity: float = 0.85  # 0.2 - 1.0
+    presentmon_path: str = "tools/presentmon/PresentMon-2.6.1-x64.exe"  # scripts\\get_presentmon.py downloads it
+    any_window: bool = False  # also count the FPS of a windowed (not full-monitor) foreground window
+
+
+@dataclass
 class Config:
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
     window: WindowConfig = field(default_factory=WindowConfig)
@@ -112,6 +124,7 @@ class Config:
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
     jarvis: JarvisConfig = field(default_factory=JarvisConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
+    counter: CounterConfig = field(default_factory=CounterConfig)
 
 
 def _merge(obj: Any, data: dict, path: str = "") -> None:
@@ -168,4 +181,30 @@ def load(path: str | Path | None = None, local: str | Path | None = None) -> Con
         raise ValueError("alerts.phone_level must be 'crit' or 'warn'")
     if not isinstance(cfg.server.port, int) or isinstance(cfg.server.port, bool) or not 0 <= cfg.server.port <= 65535:
         raise ValueError("server.port must be a number 0-65535")
+    _check_counter(cfg)
     return cfg
+
+
+def _check_counter(cfg: Config) -> None:
+    from .counter import CORNERS, ITEMS, valid_items
+    from .hotkeys import parse_hotkey
+
+    c = cfg.counter
+    if c.corner not in CORNERS:
+        raise ValueError(f"counter.corner must be one of {', '.join(CORNERS)}")
+    items = valid_items(c.items)
+    if items is None:
+        raise ValueError(f"counter.items must be a list of: {', '.join(ITEMS)}")
+    c.items = items
+    if isinstance(c.opacity, bool) or not isinstance(c.opacity, (int, float)) or not 0.2 <= c.opacity <= 1.0:
+        raise ValueError("counter.opacity must be a number from 0.2 to 1.0")
+    if not isinstance(c.enabled, bool) or not isinstance(c.any_window, bool):
+        raise ValueError("counter.enabled and counter.any_window must be true or false")
+    if not isinstance(c.presentmon_path, str) or not c.presentmon_path.strip():
+        raise ValueError("counter.presentmon_path must be a path")
+    if not isinstance(c.hotkey, str):
+        raise ValueError("counter.hotkey must be text")
+    if c.hotkey.strip():
+        parse_hotkey(c.hotkey)  # ValueError on an unknown key
+        if c.hotkey.strip().lower() == cfg.hotkeys.toggle.strip().lower():
+            raise ValueError("counter.hotkey must differ from hotkeys.toggle")

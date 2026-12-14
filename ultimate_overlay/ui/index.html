@@ -145,6 +145,20 @@ body.widget main>section:not(.sec-match){display:none!important}
 body.widget main{padding:8px 8px}
 body.panelmode #wbtns{display:none}
 body.widget #split,body.widget #settings{display:none}
+/* mini counter window (?section=counter): one slim strip, no header */
+#countercard{display:none}
+body.widget #countercard.sec-match{display:block}
+body.wcounter header,body.wcounter #warn,body.wcounter footer,body.wcounter #panel::after{display:none}
+body.wcounter main{padding:0;gap:0}
+body.wcounter .card{background:none;border:0;padding:0;margin:0}
+body.wcounter #panel{box-shadow:none}
+#cstrip{display:flex;align-items:center;height:28px;font:600 13px/1 var(--mono);white-space:nowrap}
+.ci{display:flex;gap:6px;padding:0 10px}
+.ci+.ci{border-left:1px solid var(--line)}
+.ci .cl{color:var(--muted)}
+.ci.warn .cv{color:var(--warn)}
+#ctrset .row{display:flex;align-items:center;gap:8px;margin:6px 0}
+#ctrset select{background:var(--bar);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:inherit}
 #lang{background:var(--bar);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:inherit;margin-left:auto}
 .chk{display:flex;align-items:center;gap:8px;margin:5px 0;cursor:pointer}
 .chk input{accent-color:var(--accent)}
@@ -250,6 +264,18 @@ body.widget #split,body.widget #settings{display:none}
       <h2 data-i18n="ui.settings.title">Settings</h2>
       <label class="chk"><span data-i18n="ui.language.label">Language</span>
         <select id="lang" data-i18n-title="ui.language.title"></select></label>
+      <div id="ctrset">
+        <h2 data-i18n="ui.counter.title">In-game counter</h2>
+        <label class="chk"><input type="checkbox" id="ctron"><span data-i18n="ui.counter.show">Show the counter</span></label>
+        <div class="row"><span data-i18n="ui.counter.corner">Corner</span><select id="ctrcorner"></select></div>
+        <div class="muted small" data-i18n="ui.counter.items">Items on the counter:</div>
+        <div id="ctritems"></div>
+        <div class="muted small" id="ctrhk"></div>
+      </div>
+    </section>
+
+    <section class="card" id="countercard" data-sec="counter">
+      <div id="cstrip"></div>
     </section>
 
     <section class="card" id="layoutcard">
@@ -469,8 +495,50 @@ function renderRest(s) {
   }
 }
 
+function renderCounter(c) {
+  var box = $("cstrip"); box.textContent = "";
+  (c.items || []).forEach(function (it) {
+    var d = document.createElement("span"); d.className = "ci" + (it.warn ? " warn" : "");
+    if (it.label) { var l = document.createElement("span"); l.className = "cl"; l.textContent = it.label; d.appendChild(l); }
+    var v = document.createElement("span"); v.className = "cv"; v.textContent = it.value; d.appendChild(v);
+    box.appendChild(d);
+  });
+  document.body.style.opacity = c.opacity > 0 ? c.opacity : 1;
+}
+function renderCounterSettings(c) {
+  if (!c) return;
+  var names = { fps: t("counter.item.fps"), fps_low: t("counter.item.fps_low"), cpu_temp: t("counter.item.cpu_temp"),
+                gpu_temp: t("counter.item.gpu_temp"), gpu_load: t("counter.item.gpu_load"), clock: t("counter.item.clock") };
+  $("ctron").checked = !!c.enabled;
+  var sel = $("ctrcorner"); sel.textContent = "";
+  var cn = { "top-left": t("counter.corner.top_left"), "top-right": t("counter.corner.top_right"),
+             "bottom-left": t("counter.corner.bottom_left"), "bottom-right": t("counter.corner.bottom_right") };
+  c.corners.forEach(function (k) { var o = document.createElement("option"); o.value = k; o.textContent = cn[k] || k; sel.appendChild(o); });
+  sel.value = c.corner;
+  var box = $("ctritems"); box.textContent = "";
+  c.items_all.forEach(function (id) {
+    var l = document.createElement("label"), i = document.createElement("input"), x = document.createElement("span");
+    l.className = "chk"; i.type = "checkbox"; i.checked = c.items.indexOf(id) >= 0; x.textContent = names[id];
+    i.onchange = function () { counterSave({ items: checkedItems() }); };
+    i.dataset.id = id; l.appendChild(i); l.appendChild(x); box.appendChild(l);
+  });
+  $("ctrhk").textContent = c.hotkey ? t("ui.counter.hotkey", { hotkey: hotkeyLabel(c.hotkey) }) : "";
+}
+function hotkeyLabel(spec) { return String(spec).split("+").map(function (p) { p = p.trim(); return p.length === 1 ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1); }).join("+"); }
+function checkedItems() {
+  return Array.prototype.filter.call($("ctritems").querySelectorAll("input"), function (i) { return i.checked; }).map(function (i) { return i.dataset.id; });
+}
+async function counterSave(change) {
+  var r = await pywebview.api.counter_set(change.enabled === undefined ? null : change.enabled, change.corner === undefined ? null : change.corner,
+                                          change.items === undefined ? null : change.items);
+  if (r && r.counter) { cfg.counter = r.counter; renderCounterSettings(r.counter); }
+}
 async function tick() {
   if (!shown || !window.pywebview) return;
+  if (SECTION === "counter") {
+    try { renderCounter(await pywebview.api.counter()); } catch (e) { /* window closing */ }
+    return;
+  }
   try {
     var s = await pywebview.api.snapshot();
     guard("media", function () { renderMedia(s.media, s.volume); });
@@ -506,7 +574,7 @@ function contentHeight() {
   });
   return h;
 }
-function scheduleFit() { if (!fitTimer && shown) fitTimer = setTimeout(doFit, 300); }
+function scheduleFit() { if (!fitTimer && shown && SECTION !== "counter") fitTimer = setTimeout(doFit, 300); }
 async function doFit() {
   fitTimer = null; if (!shown) return;
   var dpr = window.devicePixelRatio || 1, px = Math.ceil(contentHeight() * dpr);
@@ -546,14 +614,15 @@ async function start() {
     document.querySelectorAll('main>section[data-sec="' + SECTION + '"]').forEach(function (e) { e.classList.add("sec-match"); });
     var me = cfg.layout.sections.filter(function (s) { return s.id === SECTION; })[0];
     if (SECTION === "clock") document.body.classList.add("wclock");
-    if (SECTION !== "clock") {
+    if (SECTION === "counter") document.body.classList.add("wcounter");
+    if (SECTION !== "clock" && SECTION !== "counter") {
       $("wtitle").hidden = false; $("wtitle").textContent = me ? me.title : SECTION;
       $("clock").hidden = true; $("date").hidden = true; document.querySelector(".reactor").hidden = true;
     }
     setLocked(me ? me.locked : false);
     $("close").title = t("ui.close_widget.title");
   } else {
-    document.body.classList.add("panelmode"); renderLayout(cfg.layout);
+    document.body.classList.add("panelmode"); renderLayout(cfg.layout); renderCounterSettings(cfg.counter);
   }
   $("hk").textContent = cfg.hotkey;
   if (cfg.hotkeys_failed.length) { $("warn").hidden = false; $("warn").textContent = t("ui.hotkey_used", { hotkey: cfg.hotkey }); }
@@ -578,7 +647,7 @@ async function applyLang() {
     $("close").title = t("ui.close_widget.title");
     var me = (await pywebview.api.layout_info()).sections.filter(function (s) { return s.id === SECTION; })[0];
     if (SECTION !== "clock" && me) $("wtitle").textContent = me.title;
-  } else renderLayout(await pywebview.api.layout_info());
+  } else { renderLayout(await pywebview.api.layout_info()); renderCounterSettings(await pywebview.api.counter_info()); }
   $("gpus").dataset.names = "\0"; fitLast = 0; tick();
 }
 window.applyLang = applyLang;
@@ -606,6 +675,8 @@ document.addEventListener("keydown", function (e) { if (e.key === "Escape") hide
 $("vol").oninput = function () { volBusy = Date.now() + 1500; $("volval").textContent = this.value + " %"; pywebview.api.volume(Number(this.value)); };
 $("volmute").onclick = async function () { volBusy = 0; await pywebview.api.mute(!this.dataset.muted); tick(); };
 $("settings").onclick = function () { var c = $("settingscard"); c.hidden = !c.hidden; fitLast = 0; scheduleFit(); };
+$("ctron").onchange = function () { counterSave({ enabled: this.checked }); };
+$("ctrcorner").onchange = function () { counterSave({ corner: this.value }); };
 $("lang").onchange = async function () { await pywebview.api.set_language(this.value); };
 $("htest").onclick = function () { pywebview.api.alert_test(); };
 window.addEventListener("pywebviewready", start);

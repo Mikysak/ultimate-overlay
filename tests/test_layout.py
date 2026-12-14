@@ -115,6 +115,9 @@ class _Ctl:
         self.layout, self.banner, self.failed_hotkeys = lay, None, []
         self.calls = []
 
+    def counter_info(self):
+        return {}
+
     def switch_mode(self, mode):
         self.calls.append(mode)
         return self.layout.set_mode(mode)

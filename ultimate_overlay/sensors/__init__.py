@@ -33,6 +33,10 @@ class Sampler:
         self._gpu: Any = None
         self._thread = threading.Thread(target=self._run, name="sensors", daemon=True)
 
+    def set_watch_interval(self, seconds: float) -> None:
+        """Change the period of the light sample taken while inactive (0 = none); takes effect within a few seconds."""
+        self.watch_interval = max(0.0, float(seconds))
+
     def start(self) -> None:
         self._thread.start()
 
@@ -96,7 +100,7 @@ class Sampler:
         while not self._stop.is_set():
             if not self.active.is_set():
                 if self.watch_interval <= 0:
-                    self.active.wait()
+                    self.active.wait(3.0)  # re-read the period now and then (set_watch_interval)
                     continue
                 try:
                     self._notify(self.sample_light())

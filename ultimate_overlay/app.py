@@ -11,9 +11,10 @@ from typing import Any
 
 from . import i18n
 from .closedset import ClosedSections
+from .counter import CounterManager
 from .config import Config
 from . import placement, screen
-from .layout import MIN_H, MIN_W, Layout, fit_rect, valid_mode, valid_section
+from .layout import MIN_H, MIN_W, Layout, fit_rect, valid_mode, valid_page, valid_section
 from .hotkeys import HotkeyThread, hotkey_label
 from .i18n import t
 from .screen import work_area  # noqa: F401 - re-exported
@@ -132,9 +133,9 @@ class Api:
     def init(self, section: Any = None) -> dict:
         """Static facts for a page. `section` = the `?section=` of a widget window (None = the combined panel);
         an unknown one is refused."""
-        if section is not None and valid_section(section) is None:
+        if section is not None and valid_page(section) is None:
             return {"error": "unknown section"}
-        return {"section": section, "layout": self._ctl.layout.info(),
+        return {"section": section, "layout": self._ctl.layout.info(), "counter": self._ctl.counter_info(),
                 "hotkey": hotkey_label(self._cfg.hotkeys.toggle),
                 "interval_ms": self._cfg.sensors.interval_ms,
                 "jarvis": bool(self._cfg.jarvis.enabled), "jarvis_app": bool(self._cfg.jarvis.app_dir.strip()),
@@ -179,6 +180,18 @@ class Api:
 
     def layout_info(self) -> dict:
         return self._ctl.layout.info()
+
+    def counter(self) -> dict:
+        """The mini counter window polls this: texts ready to show, prepared once a second by the counter loop."""
+        return self._ctl.counter_payload()
+
+    def counter_info(self) -> dict:
+        return self._ctl.counter_info()
+
+    def counter_set(self, enabled: Any = None, corner: Any = None, items: Any = None) -> dict:
+        """The counter card in Settings: show / hide, corner, items (saved in data/layout.json)."""
+        ok = self._ctl.counter_apply(enabled, corner, items)
+        return {"ok": ok, "counter": self._ctl.counter_info()}
 
     def layout_mode(self, mode: Any) -> dict:
         """Switch between the combined panel and the section widgets (saved)."""
@@ -302,13 +315,46 @@ class Controller:
         self._placed: tuple[int, int] | None = None  # where show() put the panel (to notice a drag)
         self.sampler = Sampler(cfg.sensors.interval_ms, cfg.sensors.top_processes, cfg.sensors.hwinfo,
                                cfg.sensors.history, watch_interval_s=a.interval_s if a.enabled else 0.0,
-                               on_sample=self._on_sample if (a.enabled or cfg.server.enabled) else None)
+                               on_sample=self._on_sample)
         self._last_lock = threading.Lock()
-        self._last_sample: dict | None = None  # newest sample of any kind (full or light), for the status server
+        self._last_sample: dict | None = None  # newest sample of any kind (full or light), for the status server and the counter
+        self.counter = CounterManager(cfg, self.layout, self._newest_sample, self.sampler)
         self.status_server: Any = None
         self.media = MediaController()
         self.poller = StatePoller(cfg, self.media, self.sampler.active)
         self.api = Api(cfg, self.sampler, self.media, self.poller, self)
+
+    def _newest_sample(self) -> dict | None:
+        with self._last_lock:
+            return self._last_sample
+
+    def counter_info(self) -> dict:
+        return self.counter.info()
+
+    def counter_payload(self) -> dict:
+        return self.counter.current()
+
+    def counter_apply(self, enabled: Any, corner: Any, items: Any) -> bool:  # pragma: no cover - GUI
+        if enabled is True:
+            self._ensure_counter_window()
+        return self.counter.apply_settings(enabled, corner, items)
+
+    def toggle_counter(self) -> None:  # pragma: no cover - GUI
+        """The counter hotkey: independent of the overlay (works while it is hidden)."""
+        if not self.counter.is_on():
+            self._ensure_counter_window()
+        self.counter.toggle()
+
+    def _ensure_counter_window(self) -> None:  # pragma: no cover - GUI
+        """Create the counter window the first time it is needed (a hidden WebView2 window costs memory)."""
+        if self.counter.window is not None:
+            return
+        import webview
+
+        previous = _foreground_window()
+        win = self.counter.create(webview, self.api, _round_on_show)
+        self._settle([win], previous)
+        self.counter.start()
 
     def _on_sample(self, data: dict) -> None:
         """Sampler thread: evaluate the health of every sample (full or light) and notify about new alerts."""
@@ -683,6 +729,7 @@ class Controller:
             self.sampler.active.clear()
             if self.banner is not None:
                 self.banner.destroy()
+            self.counter.destroy()
             for win in self.widgets.values():
                 try:
                     win.destroy()
@@ -700,6 +747,8 @@ class Controller:
     def on_hotkey(self, name: str) -> None:  # pragma: no cover - GUI
         if name == "toggle":
             self.hide() if self.visible else self.show()
+        elif name == "counter":
+            self.toggle_counter()
         elif name in ("play_pause", "next_track", "prev_track"):
             self.media.command({"next_track": "next", "prev_track": "prev"}.get(name, name))
             self.poller.kick.set()
@@ -719,7 +768,10 @@ class Controller:
             self.banner.create(webview, area)
         if self.layout.mode == "sections":
             self._create_widgets(webview)  # created now so the first show is instant
-        keys = {"toggle": cfg.hotkeys.toggle, "play_pause": cfg.hotkeys.play_pause,
+        counter_on = bool(self.counter.settings()["enabled"])
+        if counter_on:
+            self.counter.create(webview, self.api, _round_on_show)
+        keys = {"counter": cfg.counter.hotkey, "toggle": cfg.hotkeys.toggle, "play_pause": cfg.hotkeys.play_pause,
                 "next_track": cfg.hotkeys.next_track, "prev_track": cfg.hotkeys.prev_track}
         hk = HotkeyThread(keys, self.on_hotkey)
         hk.start()
@@ -740,9 +792,21 @@ class Controller:
             threading.Thread(target=_start_hwinfo, args=(cfg.sensors.hwinfo_task,), name="hwinfo", daemon=True).start()
         log.info("Overlay ready – %s shows it.", hotkey_label(cfg.hotkeys.toggle))
 
+        def start_counter() -> None:
+            """The counter window was created at startup ([counter] enabled / saved choice): settle it, then run."""
+            win = self.counter.window
+            if win is None:
+                return
+            win.events.loaded.wait(10)
+            win.hide()  # pywebview showed (and activated) it while its page loaded
+            _restore_foreground(previous)
+            self.counter.start()
+            self.counter.set_enabled(True, save=False)
+
         def started() -> None:
             if cfg.window.start_visible or "toggle" in hk.failed:
                 self.show()
+                start_counter()
                 return
             # pywebview shows (and activates) a transparent window when its page starts loading, whatever
             # `hidden` says: wait for the pages, then really hide it and give the focus back.
@@ -754,11 +818,13 @@ class Controller:
                 for w in self.widgets.values():
                     w.hide()
                 _restore_foreground(previous)
+            start_counter()
 
         try:
             webview.start(started)
         finally:
             hk.stop()
+            self.counter.shutdown()
             self.sampler.stop()
             if self.status_server is not None:
                 self.status_server.stop()

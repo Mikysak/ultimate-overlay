@@ -102,6 +102,9 @@ async function runCase(c) {
     i18n_fallback: async () => c.fallback,
     layout_info: async () => c.layout_info,
     fit: async () => ({ ok: true }),
+    counter: async () => JSON.parse(JSON.stringify(c.counter)),
+    counter_info: async () => JSON.parse(JSON.stringify(c.init.counter)),
+    counter_set: async () => ({ ok: true, counter: JSON.parse(JSON.stringify(c.init.counter)) }),
     js_error: msg => { errors.push("js_error: " + msg); return true; },
     media: async () => true, volume: async () => ({}), mute: async () => ({}), hide() {}, quit() {},
   };
@@ -141,6 +144,17 @@ async function runCase(c) {
       if ($("topcard").hidden !== !(s.top || []).length) problems.push(label + ": top card hidden = " + $("topcard").hidden);
       if ((s.top || []).length && $("top").children.length !== s.top.length) problems.push(label + ": top rows");
       if ($("ramval").textContent === "–") problems.push(label + ": ram not rendered");
+    }
+    if (sec === "counter") {
+      const txt = $("cstrip").textContent;
+      if ($("cstrip").children.length !== c.counter.items.length || !c.counter.items.length) problems.push(label + ": counter items " + $("cstrip").children.length);
+      if (!txt.includes("FPS") || !txt.includes("142") || !txt.includes(c.counter.items.find(i => i.id === "fps").value)) problems.push(label + ": counter fps text = " + txt);
+      if (!txt.includes("14:32")) problems.push(label + ": counter clock missing");
+      if (!root.classList.contains("wcounter") && !byId.panel) problems.push(label + ": counter markup");
+    }
+    if (!sec) {
+      if ($("ctrcorner").children.length !== 4 || $("ctritems").children.length !== 6) problems.push(label + ": counter settings " + $("ctrcorner").children.length + "/" + $("ctritems").children.length);
+      if ($("ctron").checked !== c.init.counter.enabled) problems.push(label + ": counter checkbox");
     }
     if (!sec && !$("lchecks").children.length) problems.push(label + ": layout checkboxes missing");
     if (docEl.lang !== (label.startsWith("after") ? c.other_i18n.lang : c.init.lang)) problems.push(label + ": html lang = " + docEl.lang);

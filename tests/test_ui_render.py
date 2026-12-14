@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,8 @@ from ultimate_overlay import i18n
 from ultimate_overlay.app import Api
 from ultimate_overlay.config import Config
 from ultimate_overlay.health import HealthMonitor, collect
+from ultimate_overlay import counter as counter_mod
+from ultimate_overlay.fps import FpsMonitor, FpsReading, FpsState
 from ultimate_overlay.layout import SECTIONS, Layout
 
 ROOT = Path(__file__).resolve().parent
@@ -94,6 +97,16 @@ class FakeController:
         self._lang = lang
         self.monitor = monitor
         self.cfg = cfg
+        self.sample: dict = {}
+        self.fps = FpsState("ok", FpsReading(142.0, 71.0, 58.0, True))
+        self.counter = counter_mod.CounterManager(cfg, self.layout, lambda: self.sample, SimpleNamespace(watch_interval=0.0),
+                                                  monitor=FpsMonitor("none.exe", runner=lambda args: None))
+
+    def counter_info(self) -> dict:
+        return self.counter.info()
+
+    def counter_payload(self) -> dict:
+        return counter_mod.payload(self.counter.settings(), self.fps, self.sample, "14:32")
 
     def language_setting(self) -> str:
         return self._lang
@@ -119,9 +132,11 @@ def build_cases() -> list[dict]:
             checks, missing = collect(sample, cfg.alerts)
             monitor.update(checks, time.monotonic(), missing)
             monitor.update(checks, time.monotonic() + 1, missing)
-            for layout, section in [("panel", None)] + [("sections", s) for s in SECTIONS]:
+            for layout, section in [("panel", None)] + [("sections", s) for s in (*SECTIONS, "counter")]:
                 i18n.load(lang)
                 ctl = FakeController(lang, layout, monitor, cfg)
+                ctl.sample = sample
+                ctl.counter.cfg.counter.items = list(counter_mod.ITEMS)  # every item rendered
                 api = Api(cfg, FakeSampler(sample), None, FakePoller(jarvis), ctl)
                 init = api.init(section)
                 snap = json.loads(json.dumps(api.snapshot(), default=str))
@@ -131,7 +146,7 @@ def build_cases() -> list[dict]:
                 other_i18n["lang"] = other
                 i18n.load(lang)
                 cases.append({"name": f"{lang}/{layout}/{section or 'panel'}/{name}", "section": section, "init": init,
-                              "snapshot": snap, "other_i18n": other_i18n, "fallback": api.i18n_fallback(),
+                              "snapshot": snap, "counter": ctl.counter_payload(), "other_i18n": other_i18n, "fallback": api.i18n_fallback(),
                               "layout_info": layout_info})
     i18n.load("en")
     return cases

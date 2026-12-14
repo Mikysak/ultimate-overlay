@@ -6,3 +6,4 @@ logs/
 config.local.toml
 state.json
 data/
+tools/

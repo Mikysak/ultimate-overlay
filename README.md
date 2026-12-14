@@ -21,9 +21,10 @@ An optional integration shows the status of the Jarvis local voice assistant. It
 | **Graphics** | Load and VRAM per GPU; on NVIDIA also temperature, power and fan | Windows performance counters (NVIDIA, AMD, Intel) + NVML |
 | **Network and disk** | Download / upload and read / write rates, extra temperatures | `psutil`, HWiNFO |
 | **Top programs** | What is using the most CPU and memory right now | `psutil` |
+| **In-game counter** | FPS (real vs. generated), temperatures, GPU load, clock in a slim always-on-top strip | PresentMon, NVML / HWiNFO |
 | **Jarvis** (optional) | Assistant mode, one Turn on / Turn off button, mute microphone, open Jarvis | Local Jarvis on `127.0.0.1:8765` |
 
-Controls: **Ctrl+Shift+O** show / hide, **Esc** hide, **Space** play / pause. Drag the panel by its top bar; the position
+Controls: **Ctrl+Shift+O** show / hide, **Ctrl+Shift+F** in-game counter, **Esc** hide, **Space** play / pause. Drag the panel by its top bar; the position
 is remembered, and double-clicking the bar snaps it back to the screen edge. Position and height are recomputed on
 every show, so resolution and monitor changes are handled. There are no scrollbars: the window fits its content.
 
@@ -40,6 +41,51 @@ positions are snapped onto the monitors that are connected at that moment.
 When a full-screen game is in the foreground, the mouse passes through the overlay (no hover, no clicks), so it can
 never get in your way. Disable with `click_through_in_game = false` in `[window]`. Alerts are always click-through and
 never take focus. They are visible over borderless-window games, not over exclusive fullscreen.
+
+### In-game counter
+
+A slim strip that stays on screen while you play: **FPS**, CPU temperature, GPU temperature, GPU load and,
+optionally, the 1 % low FPS and a clock. It is its own always-on-top window that never takes the focus and always
+lets the mouse through, so it cannot get in your way. Press **Ctrl+Shift+F** to show or hide it (independent of the
+main hotkey, it works while the panel is closed), or use **Settings** in the panel (show / corner / items).
+
+Frame generation (NVIDIA DLSS FG, AMD AFMF / FSR FG, Intel XeSS-FG) makes the number you see higher than what the
+game really renders. When generated frames are detected the counter shows both: `FPS 142 · real 71`
+(displayed frames, and the frames the game itself rendered). Without frame generation it shows one number: `FPS 142`.
+"1 % low" is the frame rate of the slowest 1 % of the game's own frames over the last 5 seconds.
+
+FPS comes from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) console application, run only while the
+counter is visible **and** a game is in the foreground (the same borderless / fullscreen detection as the click-through
+feature), for that one process. It is restarted when the foreground game changes and stopped otherwise, so it costs
+nothing outside games. Download it once (it is not bundled; 980 KB, MIT licence, size and SHA-256 are verified and a
+mismatch is refused):
+
+```powershell
+.venv\Scripts\python scripts\get_presentmon.py      # -> tools\presentmon\PresentMon-2.6.1-x64.exe
+```
+
+**Permission (one time).** PresentMon listens to Windows event tracing (ETW), which needs administrator rights or
+membership in the *Performance Log Users* group. The overlay never elevates itself. Until this is done the counter
+shows **FPS: needs permission**. Open PowerShell **as administrator**, run the command, then sign out and in again:
+
+```powershell
+Add-LocalGroupMember -SID S-1-5-32-559 -Member $env:USERNAME
+```
+
+Works over borderless-window and windowed games; like the alerts it does not appear over **exclusive fullscreen**
+(switch the game to borderless / "fullscreen windowed"). A game that fills its monitor is detected automatically; for a
+window that does not, set `any_window = true`. Generated frames are only reported for the techniques PresentMon can
+tell apart (XeSS-FG and AFMF at the moment); with others you see the single displayed number.
+
+```toml
+[counter]
+enabled = false                 # show at startup
+hotkey = "ctrl+shift+f"
+corner = "top-left"             # top-left | top-right | bottom-left | bottom-right
+items = ["fps", "cpu_temp", "gpu_temp", "gpu_load"]   # also "fps_low", "clock"
+opacity = 0.85
+presentmon_path = "tools/presentmon/PresentMon-2.6.1-x64.exe"
+```
 
 ### Hardware alerts
 
@@ -124,6 +170,7 @@ top. An unknown key is an error at startup, so typos do not pass silently.
 - `[layout]` - `mode = "panel" | "sections"` (the default; switching in the overlay is remembered).
 - `[sensors]` - measuring interval, number of top programs, HWiNFO reading and its task name.
 - `[alerts]` - all limits above, check interval, sustain time, repeat, banner duration, sound, phone forwarding.
+- `[counter]` - `enabled`, `hotkey`, `corner`, `items`, `opacity`, `presentmon_path`, `any_window` (see *In-game counter*).
 - `[jarvis]` - `enabled`, `url` (loopback only), optional `app_dir` that adds an "Open Jarvis" button.
 - `[server]` - `enabled`, `port` (default 8766) for the local status endpoint.
 
@@ -173,13 +220,15 @@ The tests cover pure logic only (alerts, layout, placement, sensors, bridge); th
 
 - Background monitoring of AMD GPUs is limited; temperatures of AMD / Intel GPUs need HWiNFO.
 - The overlay does not appear over exclusive-fullscreen games (borderless windows work).
-- No always-visible in-game mini counter (FPS, temperatures) yet.
+- The in-game counter needs a one-time permission step for FPS (see *In-game counter*), and PresentMon recognises
+  generated frames only for XeSS-FG and AFMF.
 
 ## Credits
 
 - [pywebview](https://pywebview.flowrl.com/) with Microsoft Edge WebView2 for the window and UI
 - [psutil](https://github.com/giampaolo/psutil) for system metrics
 - [nvidia-ml-py](https://pypi.org/project/nvidia-ml-py/) (NVML) for NVIDIA sensors
+- [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT licence) for FPS in the in-game counter; downloaded by `scripts/get_presentmon.py`, not bundled
 - [HWiNFO](https://www.hwinfo.com/) shared memory for CPU, drive and board sensors (not bundled)
 - Windows media session APIs via the [winrt](https://github.com/pywinrt/pywinrt) projections
 - [pycaw](https://github.com/AndreMiras/pycaw) and [pywin32](https://github.com/mhammond/pywin32) for volume control and Win32

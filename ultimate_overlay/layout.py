@@ -63,6 +63,14 @@ def valid_section(value: object) -> str | None:
     return value if isinstance(value, str) and value in SECTIONS else None
 
 
+PAGE_SECTIONS = (*SECTIONS, "counter")  # ids a window page may be opened for ("counter" = the in-game mini counter)
+
+
+def valid_page(value: object) -> str | None:
+    """Like `valid_section`, plus the mini counter window (which is not a layout section: no lock, no layout slot)."""
+    return value if isinstance(value, str) and value in PAGE_SECTIONS else None
+
+
 def valid_mode(value: object) -> str | None:
     return value if isinstance(value, str) and value in MODES else None
 
@@ -100,6 +108,21 @@ def _section_from_json(data: object) -> SectionState:
     st.w = _int(data.get("w"), MIN_W, 10_000) or 0
     st.h = _int(data.get("h"), MIN_H, 10_000) or 0
     return st
+
+
+def _counter_from_json(data: object) -> dict:
+    from .counter import valid_corner, valid_items
+
+    out: dict = {}
+    if isinstance(data, dict):
+        if isinstance(data.get("enabled"), bool):
+            out["enabled"] = data["enabled"]
+        if valid_corner(data.get("corner")):
+            out["corner"] = data["corner"]
+        items = valid_items(data.get("items"))
+        if items is not None:
+            out["items"] = items
+    return out
 
 
 def clamp_to_monitors(rect: Rect, monitors: list[Rect]) -> Rect:
@@ -150,6 +173,7 @@ class Layout:
         self.sections: dict[str, SectionState] = {sid: SectionState() for sid in SECTIONS}
         self.language: str | None = None  # chosen in the overlay ("en" | "cs" | "auto"); None = [ui] language
         self.panel_h = 0  # fitted height of the combined panel (0 = full height of the work area)
+        self.counter: dict = {}  # choices made in the overlay for the mini counter: enabled / corner / items
         self._lock = threading.RLock()
 
     # --- persistence
@@ -169,6 +193,7 @@ class Layout:
             self.language = lang if isinstance(lang, str) and lang in choices() else None
             ph = _int(data.get("panel_h"), MIN_H, 10_000)
             self.panel_h = ph or 0
+            self.counter = _counter_from_json(data.get("counter"))
             raw = data.get("sections")
             if isinstance(raw, dict):
                 for sid in SECTIONS:  # unknown keys in the file are ignored
@@ -178,7 +203,7 @@ class Layout:
 
     def save(self) -> bool:
         with self._lock:
-            doc = {"version": 1, "mode": self.mode, "panel_h": self.panel_h, "language": self.language, "sections": {s: st.to_json() for s, st in self.sections.items()}}
+            doc = {"version": 1, "mode": self.mode, "panel_h": self.panel_h, "language": self.language, "counter": dict(self.counter), "sections": {s: st.to_json() for s, st in self.sections.items()}}
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -203,6 +228,28 @@ class Layout:
             return False
         with self._lock:
             self.language = lang
+        return True
+
+    def set_counter(self, enabled: object = None, corner: object = None, items: object = None) -> bool:
+        """Remember the mini counter choices (None = leave as is). False when a value is invalid (nothing changes)."""
+        from .counter import valid_corner, valid_items
+
+        new: dict = {}
+        if enabled is not None:
+            if not isinstance(enabled, bool):
+                return False
+            new["enabled"] = enabled
+        if corner is not None:
+            if valid_corner(corner) is None:
+                return False
+            new["corner"] = corner
+        if items is not None:
+            ok = valid_items(items)
+            if ok is None:
+                return False
+            new["items"] = ok
+        with self._lock:
+            self.counter.update(new)
         return True
 
     def set_locked(self, section: object, locked: object) -> bool:
