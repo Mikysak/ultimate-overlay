@@ -52,7 +52,7 @@ def route(method: str, path: str, host: str | None,
         try:
             on_show()
         except Exception:  # noqa: BLE001
-            log.debug("Zobrazení overlaye selhalo", exc_info=True)
+            log.debug("Showing the overlay failed", exc_info=True)
             return 500, b"", {}
         return 204, b"", {}
     if method != "GET":
@@ -62,7 +62,7 @@ def route(method: str, path: str, host: str | None,
     try:
         body = json.dumps(provider(), ensure_ascii=False, default=str).encode("utf-8")
     except Exception:  # noqa: BLE001
-        log.debug("Sestavení /status selhalo", exc_info=True)
+        log.debug("Building /status failed", exc_info=True)
         return 500, b"", {}
     return 200, body, {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"}
 
@@ -106,7 +106,7 @@ class StatusServer:
         try:
             httpd = _Server(("127.0.0.1", self.port), _Handler)
         except OSError as exc:
-            log.warning("Stavový server nelze spustit na portu %s: %s", self.port, exc)
+            log.warning("Status server cannot start on port %s: %s", self.port, exc)
             return False
         httpd.daemon_threads = True
         httpd.provider = self.provider  # type: ignore[attr-defined]
@@ -114,7 +114,7 @@ class StatusServer:
         self._httpd = httpd
         self.port = httpd.server_address[1]
         threading.Thread(target=httpd.serve_forever, name="status-server", daemon=True).start()
-        log.info("Stavový server běží na http://127.0.0.1:%s/status", self.port)
+        log.info("Status server running on http://127.0.0.1:%s/status", self.port)
         return True
 
     def stop(self) -> None:
@@ -124,4 +124,4 @@ class StatusServer:
                 httpd.shutdown()
                 httpd.server_close()
             except Exception:  # noqa: BLE001
-                log.debug("Zavření stavového serveru selhalo", exc_info=True)
+                log.debug("Closing the status server failed", exc_info=True)

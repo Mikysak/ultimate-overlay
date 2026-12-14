@@ -31,10 +31,10 @@ class SectionSpec:
 
 # Order = order of the default stacking. The ids are the only values the page may ask for (`?section=<id>`).
 SECTIONS: dict[str, SectionSpec] = {
-    "clock": SectionSpec("Hodiny", 340, 64),  # 4. 12. 2026: at 284-300 px the date wrapped onto three lines
-    "media": SectionSpec("Přehrávání", 420, 250),
-    "sensors": SectionSpec("Výkon PC", 420, 640),
-    "health": SectionSpec("Stav hardwaru", 420, 200),
+    "clock": SectionSpec("Clock", 340, 64),  # 4. 12. 2026: at 284-300 px the date wrapped onto three lines
+    "media": SectionSpec("Now playing", 420, 250),
+    "sensors": SectionSpec("PC performance", 420, 640),
+    "health": SectionSpec("Hardware status", 420, 200),
     "jarvis": SectionSpec("Jarvis", 420, 210),
 }
 
@@ -182,7 +182,7 @@ class Layout:
             os.replace(tmp, self.path)
             return True
         except OSError:
-            log.warning("Rozložení se nepodařilo uložit (%s)", self.path, exc_info=True)
+            log.warning("Could not save the layout (%s)", self.path, exc_info=True)
             return False
 
     # --- changes (each returns False for an unknown section / value)

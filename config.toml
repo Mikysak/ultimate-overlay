@@ -1,8 +1,8 @@
-# Ultimate Overlay – nastavení. Místní přepisy patří do config.local.toml, který není v gitu.
+# Ultimate Overlay settings. Local overrides belong in config.local.toml, which is not in git.
 
 [hotkeys]
-toggle = "ctrl+shift+o" # zobrazit / skrýt overlay (stejná zkratka; nic jiného se s ní neotevře)
-play_pause = ""          # volitelné globální zkratky, fungují i při skrytém overlayi (např. "ctrl+alt+p")
+toggle = "ctrl+shift+o" # show / hide the overlay (the same hotkey; nothing else is opened by it)
+play_pause = ""          # optional global hotkeys, they work while the overlay is hidden (e.g. "ctrl+alt+p")
 next_track = ""
 prev_track = ""
 
@@ -11,52 +11,52 @@ width = 460
 side = "right"           # "right" | "left"
 margin = 12
 start_visible = false
-# click_through_in_game = true   # hra na celou obrazovku na popředí: myš projde přes overlay (žádný hover ani kliky)
+# click_through_in_game = true   # full-screen game in the foreground: the mouse passes through the overlay (no hover or clicks)
 
 [layout]
-mode = "panel"           # "panel" = jeden panel, "sections" = každá sekce vlastní okno (jde zamknout na místě); přepnutí v overlayi se pamatuje v data/layout.json
+mode = "panel"           # "panel" = one panel, "sections" = each section is its own window (can be locked in place); switching in the overlay is remembered in data/layout.json
 
 [sensors]
-interval_ms = 1000       # jak často se měří, když je overlay vidět (skrytý jen hlídá, viz [alerts])
-hwinfo = true            # teplota procesoru z HWiNFO (Shared Memory Support), když běží
-hwinfo_task = "Ultimate Overlay HWiNFO"   # úloha, kterou overlay spustí HWiNFO skrytě (jednou: scripts\setup_hwinfo.ps1); "" = nespouštět
-top_processes = 4        # 0 = nezobrazovat nejvytíženější programy
+interval_ms = 1000       # how often to measure while the overlay is visible (hidden it only watches, see [alerts])
+hwinfo = true            # CPU temperature from HWiNFO (Shared Memory Support), when it is running
+hwinfo_task = "Ultimate Overlay HWiNFO"   # task the overlay uses to start HWiNFO hidden (once: scripts\setup_hwinfo.ps1); "" = do not start
+top_processes = 4        # 0 = do not show the top processes
 
-[alerts]                 # hlídání hardwaru; limit 0 = danou věc nehlídat
+[alerts]                 # hardware monitoring; limit 0 = do not watch that item
 enabled = true
-interval_s = 5           # jak často se kontroluje, když je overlay skrytý (lehké měření, ~1 ms)
-sustain_s = 10           # jak dlouho musí hodnota limit překračovat, než přijde upozornění
-repeat_min = 10          # připomenout znovu, dokud problém trvá (0 = jen jednou)
-banner_s = 8             # jak dlouho upozornění zůstane na obrazovce (0 = bez okna, jen karta v panelu)
-sound = true             # zvuk Windows při upozornění
-cpu_temp_warn = 88       # °C; teplotu a příkon procesoru dodává HWiNFO
+interval_s = 5           # how often to check while the overlay is hidden (light sample, ~1 ms)
+sustain_s = 10           # how long a value must exceed its limit before an alert is raised
+repeat_min = 10          # remind again while the problem lasts (0 = only once)
+banner_s = 8             # how long the alert stays on screen (0 = no window, only the card in the panel)
+sound = true             # Windows sound on an alert
+cpu_temp_warn = 88       # °C; CPU temperature and power draw come from HWiNFO
 cpu_temp_crit = 95
 cpu_power_w = 150        # W
-cpu_idle_temp = 75       # °C při zátěži pod 20 % = podezření na chlazení
+cpu_idle_temp = 75       # °C at under 20 % load = suspected cooling problem
 gpu_temp_warn = 83       # °C
-gpu_temp_crit = 0        # 0 = teplota, při které karta sama zpomaluje (RTX 5070: 87 °C)
-gpu_power_w = 0          # 0 = limit příkonu karty + 10 % (RTX 5070: 275 W)
-gpu_idle_temp = 70       # °C při zátěži pod 15 %
-fan_stop_temp = 70       # větrák grafiky stojí nad touto teplotou
-ram_warn = 95            # % zaplnění
+gpu_temp_crit = 0        # 0 = the temperature at which the card throttles itself (RTX 5070: 87 °C)
+gpu_power_w = 0          # 0 = the card's power limit + 10 % (RTX 5070: 275 W)
+gpu_idle_temp = 70       # °C at under 15 % load
+fan_stop_temp = 70       # GPU fan stopped above this temperature
+ram_warn = 95            # % full
 ram_crit = 98
-vram_warn = 96           # % zaplnění
-gpu_hot_temp_warn = 95   # °C; hotspot a paměti grafiky, jen s HWiNFO (bývají o 10-15 °C nad jádrem)
+vram_warn = 96           # % full
+gpu_hot_temp_warn = 95   # °C; GPU hotspot and memory, only with HWiNFO (usually 10-15 °C above the core)
 gpu_hot_temp_crit = 105
-drive_temp_warn = 65     # °C; disky a deska jen s HWiNFO
+drive_temp_warn = 65     # °C; drives and board, only with HWiNFO
 drive_temp_crit = 75
-drive_ctrl_temp_warn = 85 # °C; řadič SSD (vedlejší čidla HWiNFO, bývá o 20-30 °C nad diskem)
+drive_ctrl_temp_warn = 85 # °C; SSD controller (secondary HWiNFO sensors, usually 20-30 °C above the drive)
 drive_ctrl_temp_crit = 95
 board_temp_warn = 90
 board_temp_crit = 105
-phone = true             # nová upozornění poslat i do telefonu přes Jarvise (POST /api/notify, jen na [jarvis] url)
-phone_level = "crit"     # "crit" = jen kritická, "warn" = i varování (zaplněná VRAM je skoro pořád)
+phone = true             # also send new alerts to the phone through Jarvis (POST /api/notify, only to the [jarvis] url)
+phone_level = "crit"     # "crit" = only critical, "warn" = warnings too (full VRAM is almost always the case)
 
 
 [jarvis]
-enabled = true           # ukázat stav hlasového agenta, když běží
+enabled = true           # show the voice agent status when it is running
 url = "http://127.0.0.1:8765"
 
 [server]
-enabled = true           # místní stavový server pro Jarvise: GET http://127.0.0.1:<port>/status (jen loopback)
+enabled = true           # local status server for Jarvis: GET http://127.0.0.1:<port>/status (loopback only)
 port = 8766

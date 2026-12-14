@@ -103,10 +103,10 @@ def send_command(url: str, kind: Any, value: Any = None, timeout: float = TIMEOU
     """Validate and send one command. Returns {'ok': bool, 'message': str}."""
     msg = build_command(kind, value)
     if msg is None:
-        return {"ok": False, "message": "Nepovolený příkaz."}
+        return {"ok": False, "message": "Command not allowed."}
     target = loopback_target(url)
     if target is None:
-        return {"ok": False, "message": "Jarvis musí běžet na tomto PC (127.0.0.1)."}
+        return {"ok": False, "message": "Jarvis must run on this PC (127.0.0.1)."}
     host, port = target
     key = new_key()
     try:
@@ -120,19 +120,19 @@ def send_command(url: str, kind: Any, value: Any = None, timeout: float = TIMEOU
                     break
                 buf += chunk
             if not check_accept(buf, key):
-                return {"ok": False, "message": "Jarvis odmítl spojení."}
+                return {"ok": False, "message": "Jarvis refused the connection."}
             s.sendall(encode_frame(json.dumps(msg).encode("utf-8")))
             s.sendall(encode_frame(b"\x03\xe8", opcode=0x8))  # close, 1000
         return {"ok": True, "message": ""}
     except OSError as e:
-        log.debug("Příkaz Jarvisovi selhal: %s", e)
-        return {"ok": False, "message": "Jarvis neběží."}
+        log.debug("Command to Jarvis failed: %s", e)
+        return {"ok": False, "message": "Jarvis is not running."}
 
 
 def launch_app(app_dir: str) -> dict:
     """Start `<app_dir>\\.venv\\Scripts\\pythonw.exe -m voice_agent app` (only when configured)."""
     if not app_dir.strip():
-        return {"ok": False, "message": "Není nastaven [jarvis] app_dir."}
+        return {"ok": False, "message": "[jarvis] app_dir is not set."}
     root = Path(app_dir)
     pyw = root / ".venv" / "Scripts" / "pythonw.exe"
     if not pyw.is_file():
@@ -143,5 +143,5 @@ def launch_app(app_dir: str) -> dict:
                          creationflags=flags if sys.platform == "win32" else 0)
         return {"ok": True, "message": ""}
     except OSError as e:
-        log.warning("Spuštění Jarvise selhalo: %s", e)
-        return {"ok": False, "message": "Jarvise se nepodařilo spustit."}
+        log.warning("Starting Jarvis failed: %s", e)
+        return {"ok": False, "message": "Could not start Jarvis."}

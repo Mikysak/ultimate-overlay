@@ -41,16 +41,16 @@ def test_level_of_thresholds_and_hysteresis():
 
 
 def test_describe_names_the_limit_that_was_crossed():
-    c = Check("k", "RTX 5070: teplota", 88, "°C", warn=83, crit=87)
-    assert health.describe(c, CRIT) == "RTX 5070: teplota 88 °C (limit 87 °C)"
-    assert health.describe(c, WARN) == "RTX 5070: teplota 88 °C (limit 83 °C)"
-    assert health.describe(Check("k", "T", level=WARN, text="vlastní text"), WARN) == "vlastní text"
+    c = Check("k", "RTX 5070: temperature", 88, "°C", warn=83, crit=87)
+    assert health.describe(c, CRIT) == "RTX 5070: temperature 88 °C (limit 87 °C)"
+    assert health.describe(c, WARN) == "RTX 5070: temperature 88 °C (limit 83 °C)"
+    assert health.describe(Check("k", "T", level=WARN, text="custom text"), WARN) == "custom text"
 
 
 def test_short_name():
     assert health.short_name("NVIDIA GeForce RTX 5070") == "RTX 5070"
     assert health.short_name("AMD Radeon(TM) Graphics") == "Radeon Graphics"
-    assert health.short_name("") == "Grafika"
+    assert health.short_name("") == "GPU"
 
 
 # --- collect ---------------------------------------------------------------------------------------
@@ -58,8 +58,8 @@ def test_short_name():
 def test_healthy_sample_raises_nothing_and_lists_what_is_watched():
     checks, missing = collect(sample(), AlertsConfig())
     assert missing == [] and all(level_of(c) == OK for c in checks)
-    assert {c.group for c in checks if c.group} == {"teplota procesoru", "příkon procesoru", "RAM", "teplota grafiky",
-                                                    "příkon grafiky", "VRAM"}
+    assert {c.group for c in checks if c.group} == {"CPU temperature", "CPU power draw", "RAM", "GPU temperature",
+                                                    "GPU power draw", "VRAM"}
 
 
 def test_gpu_limits_come_from_the_card_unless_configured():
@@ -87,10 +87,10 @@ def test_temperature_power_memory_levels():
 
 
 def test_gpu_hot_spot_and_extra_sensors_have_their_own_limits():
-    by = {c.key: c for c in collect(sample(hotspot_c=96.4, extra_temps=[{"name": "čidlo 2", "temp_c": 80.0}]),
+    by = {c.key: c for c in collect(sample(hotspot_c=96.4, extra_temps=[{"name": "sensor 2", "temp_c": 80.0}]),
                                     AlertsConfig())[0]}
     assert level_of(by["gpu.RTX 5070.hotspot"]) == WARN and by["gpu.RTX 5070.hotspot"].value == 96
-    assert level_of(by["gpu.RTX 5070.čidlo 2"]) == OK and by["gpu.RTX 5070.hotspot"].group == "další čidla grafiky"
+    assert level_of(by["gpu.RTX 5070.sensor 2"]) == OK and by["gpu.RTX 5070.hotspot"].group == "other GPU sensors"
     assert levels(sample(hotspot_c=106.0))["gpu.RTX 5070.hotspot"] == CRIT
     assert "gpu.RTX 5070.hotspot" not in levels(sample())  # the card does not report it: nothing to watch
     off = AlertsConfig(gpu_hot_temp_warn=0, gpu_hot_temp_crit=0)
@@ -111,11 +111,11 @@ def test_cooling_anomalies():
 
 def test_throttling_is_reported_with_its_reason():
     assert throttle_reasons(0x0) == [] and throttle_reasons(0x1 | 0x4) == []  # idle / power cap are normal
-    assert throttle_reasons(0x40) == ["teplota (hardware)"]
-    assert throttle_reasons(0x80 | 0x20) == ["teplota (software)", "napájení (power brake)"]
-    by = {c.key: c for c in collect(sample(throttle=["teplota (hardware)"]), AlertsConfig())[0]}
-    assert level_of(by["gpu.RTX 5070.throttle"]) == CRIT and "teplota" in by["gpu.RTX 5070.throttle"].text
-    assert levels(sample(throttle=["napájení (power brake)"]))["gpu.RTX 5070.throttle"] == WARN
+    assert throttle_reasons(0x40) == ["temperature (hardware)"]
+    assert throttle_reasons(0x80 | 0x20) == ["temperature (software)", "power (power brake)"]
+    by = {c.key: c for c in collect(sample(throttle=["temperature (hardware)"]), AlertsConfig())[0]}
+    assert level_of(by["gpu.RTX 5070.throttle"]) == CRIT and "temperature" in by["gpu.RTX 5070.throttle"].text
+    assert levels(sample(throttle=["power (power brake)"]))["gpu.RTX 5070.throttle"] == WARN
 
 
 def test_missing_cpu_temperature_small_adapters_and_zero_limits():
@@ -123,7 +123,7 @@ def test_missing_cpu_temperature_small_adapters_and_zero_limits():
          "gpus": [{"name": "AMD Radeon(TM) Graphics", "percent": 3.0, "mem_used_mb": 480, "mem_total_mb": 486,
                    "temp_c": None, "power_w": None, "fan_percent": None}]}
     checks, missing = collect(s, AlertsConfig())
-    assert missing == ["teplota procesoru"] and [c.key for c in checks] == ["ram"]  # a full 486 MB iGPU is normal
+    assert missing == ["CPU temperature"] and [c.key for c in checks] == ["ram"]  # a full 486 MB iGPU is normal
     off = AlertsConfig(ram_warn=0, ram_crit=0, vram_warn=0, gpu_temp_warn=0, cpu_temp_warn=0, cpu_temp_crit=0,
                        cpu_power_w=0, cpu_idle_temp=0, gpu_idle_temp=0, fan_stop_temp=0)
     keys = [c.key for c in collect(sample(), off)[0]]
@@ -134,11 +134,11 @@ def test_hwinfo_temperatures_use_drive_and_board_limits():
     s = {"temps": [{"name": "Samsung SSD 990 PRO", "temp_c": 68, "kind": "drive"},
                    {"name": "VRM MOS", "temp_c": 68, "kind": "board"}]}
     assert levels(s) == {"temp.Samsung SSD 990 PRO": WARN, "temp.VRM MOS": OK}
-    hot = {"temps": [{"name": "Grafika: hotspot", "temp_c": 96, "kind": "gpu"},
-                     {"name": "Grafika: paměti", "temp_c": 80, "kind": "gpu"}]}
-    assert levels(hot) == {"temp.Grafika: hotspot": WARN, "temp.Grafika: paměti": OK}  # own, higher limits
+    hot = {"temps": [{"name": "GPU: hotspot", "temp_c": 96, "kind": "gpu"},
+                     {"name": "GPU: memory", "temp_c": 80, "kind": "gpu"}]}
+    assert levels(hot) == {"temp.GPU: hotspot": WARN, "temp.GPU: memory": OK}  # own, higher limits
     hot["temps"][0]["temp_c"] = 106
-    assert levels(hot)["temp.Grafika: hotspot"] == CRIT
+    assert levels(hot)["temp.GPU: hotspot"] == CRIT
 
 
 # --- monitor ---------------------------------------------------------------------------------------
@@ -150,7 +150,7 @@ def monitor(**kw):
 
 
 def temp(v):
-    return [Check("gpu.temp", "RTX 5070: teplota", v, "°C", warn=83, crit=87, hysteresis=3)]
+    return [Check("gpu.temp", "RTX 5070: temperature", v, "°C", warn=83, crit=87, hysteresis=3)]
 
 
 def test_alert_needs_a_sustained_excess_and_clears_only_after_a_calm_period():
@@ -160,7 +160,7 @@ def test_alert_needs_a_sustained_excess_and_clears_only_after_a_calm_period():
     assert m.update(temp(90), 6) == [] and m.update(temp(90), 12) == []  # the spike did not count
     ev = m.update(temp(90), 16)
     assert [e["kind"] for e in ev] == ["raised"] and ev[0]["level"] == "crit"
-    assert ev[0]["text"] == "RTX 5070: teplota 90 °C (limit 87 °C)"
+    assert ev[0]["text"] == "RTX 5070: temperature 90 °C (limit 87 °C)"
     assert m.snapshot()["status"] == "crit" and m.active()[0]["key"] == "gpu.temp"
     assert m.update(temp(85), 20) == [] and m.active()[0]["level"] == "crit"  # hysteresis holds it
     assert m.update(temp(60), 25) == [] and m.active()  # must stay calm for clear_s
@@ -173,7 +173,7 @@ def test_escalation_reminder_and_shown_value():
     m, _ = monitor()
     m.update(temp(84), 0)
     assert [e["level"] for e in m.update(temp(84), 10)] == ["warn"]
-    assert m.update(temp(86), 12) == [] and m.active()[0]["text"].startswith("RTX 5070: teplota 86")  # stays current
+    assert m.update(temp(86), 12) == [] and m.active()[0]["text"].startswith("RTX 5070: temperature 86")  # stays current
     assert m.update(temp(88), 20) == []  # worse, but not yet for long enough
     assert [(e["kind"], e["level"]) for e in m.update(temp(88), 31)] == [("raised", "crit")]
     assert m.update(temp(88), 300) == []
@@ -188,25 +188,25 @@ def test_escalation_reminder_and_shown_value():
 
 def test_per_check_sustain_and_vanished_or_partial_samples():
     m, _ = monitor()
-    slow = [Check("idle", "x", level=WARN, text="horké bez zátěže", sustain_s=60)]
+    slow = [Check("idle", "x", level=WARN, text="hot at idle", sustain_s=60)]
     assert m.update(slow, 0) == [] and m.update(slow, 30) == []
-    assert [e["text"] for e in m.update(slow, 60)] == ["horké bez zátěže"]
+    assert [e["text"] for e in m.update(slow, 60)] == ["hot at idle"]
     assert m.update([], 61, partial=True) == [] and m.active()  # a light sample does not cover it: keep the state
     assert m.update([], 62) == [] and m.active() == []  # the sensor is really gone
-    assert m.snapshot()["events"][0]["text"].startswith("Údaj už není k dispozici")
+    assert m.snapshot()["events"][0]["text"].startswith("Reading no longer available")
 
 
 def test_snapshot_lists_watched_missing_and_sorts_critical_first():
     seen = []
     m, clock = monitor(on_event=seen.append)
-    checks = [Check("a", "A", 5, "%", warn=1, group="RAM"), Check("b", "B", 9, "°C", warn=1, crit=2, group="teplota")]
+    checks = [Check("a", "A", 5, "%", warn=1, group="RAM"), Check("b", "B", 9, "°C", warn=1, crit=2, group="temperature")]
     m.sustain_s = 0
-    m.update(checks[:1], 0, ["teplota procesoru"])
+    m.update(checks[:1], 0, ["CPU temperature"])
     clock["t"] = 1100.0
-    m.update(checks, 1, ["teplota procesoru"])
+    m.update(checks, 1, ["CPU temperature"])
     snap = m.snapshot()
     assert [a["key"] for a in snap["active"]] == ["b", "a"] and snap["status"] == "crit"
-    assert snap["watched"] == ["RAM", "teplota"] and snap["missing"] == ["teplota procesoru"]
+    assert snap["watched"] == ["RAM", "temperature"] and snap["missing"] == ["CPU temperature"]
     assert [e["key"] for e in seen] == ["a", "b"] and snap["active"][1]["since"] == 1000.0
 
 
@@ -214,10 +214,10 @@ def test_snapshot_lists_watched_missing_and_sorts_critical_first():
 
 def test_banner_payload_and_geometry():
     p = banner_payload([{"level": "warn", "text": "RAM 93 %"}, {"level": "crit", "text": "GPU 90 °C"}])
-    assert p["level"] == "crit" and p["title"] == "Hardware: kritický stav" and p["height"] == banner_height(2)
+    assert p["level"] == "crit" and p["title"] == "Hardware: critical" and p["height"] == banner_height(2)
     assert [line["text"] for line in p["lines"]] == ["GPU 90 °C", "RAM 93 %"]
     many = banner_payload([{"level": "warn", "text": f"a{i}"} for i in range(7)])
-    assert len(many["lines"]) == MAX_LINES and many["lines"][-1]["text"] == "… a další (4)" and many["level"] == "warn"
+    assert len(many["lines"]) == MAX_LINES and many["lines"][-1]["text"] == "… and more (4)" and many["level"] == "warn"
     assert banner_height(1) < banner_height(3) and banner_height(99) == banner_height(MAX_LINES)
     assert banner_position((0, 0, 1920, 1040), 440) == (740, 12)
     assert banner_position((1920, 0, 2200, 1040), 440) == (1920, 12)  # narrower than the banner: no negative offset
@@ -230,7 +230,7 @@ def test_alerts_config_is_validated(tmp_path):
     p.write_text("[alerts]\ninterval_s = 0.5\ngpu_temp_warn = 80\nsound = false\n", encoding="utf-8")
     a = cfgmod.load(p).alerts
     assert a.interval_s == 2.0 and a.gpu_temp_warn == 80 and a.sound is False and a.enabled is True
-    for bad in ("cpu_temp_warn = -1", 'ram_warn = "hodně"', "banner_s = true", "nonsense = 1"):
+    for bad in ("cpu_temp_warn = -1", 'ram_warn = "lots"', "banner_s = true", "nonsense = 1"):
         p.write_text("[alerts]\n" + bad + "\n", encoding="utf-8")
         with pytest.raises(ValueError):
             cfgmod.load(p)

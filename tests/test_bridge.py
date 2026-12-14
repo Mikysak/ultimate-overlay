@@ -103,19 +103,19 @@ def test_phone_select_by_level_and_kind():
 def test_phone_sends_only_temperatures_by_default():
     def e(key, text):
         return {"kind": "raised", "level": "crit", "text": text, "key": key, "t": 0}
-    events = [e("ram", "RAM 98 %"), e("gpu.RTX 5070.vram", "VRAM"), e("cpu.power", "příkon"),
+    events = [e("ram", "RAM 98 %"), e("gpu.RTX 5070.vram", "VRAM"), e("cpu.power", "power"),
               e("cpu.temp", "CPU 96 °C"), e("gpu.RTX 5070.temp", "GPU 91 °C"), e("gpu.RTX 5070.hotspot", "hotspot"),
-              e("temp.Drive", "disk"), e("gpu.RTX 5070.throttle", "zpomalení kvůli teplotě")]
+              e("temp.Drive", "disk"), e("gpu.RTX 5070.throttle", "throttling due to temperature")]
     assert [x["text"] for x in phone.select(events, "crit")] == [
-        "CPU 96 °C", "GPU 91 °C", "hotspot", "disk", "zpomalení kvůli teplotě"]
+        "CPU 96 °C", "GPU 91 °C", "hotspot", "disk", "throttling due to temperature"]
     assert len(phone.select(events, "crit", temps_only=False)) == len(events)
 
 
 def test_phone_payload():
     assert phone.payload([]) is None
     p = phone.payload([ev("warn", "A"), ev("crit", "B"), ev("crit", "B")])
-    assert p == {"title": "Hardware: kritický stav", "body": "B; A", "level": "crit", "source": "overlay"}
-    assert phone.payload([ev("warn", "A")])["title"] == "Hardware: pozor"
+    assert p == {"title": "Hardware: critical", "body": "B; A", "level": "crit", "source": "overlay"}
+    assert phone.payload([ev("warn", "A")])["title"] == "Hardware: attention"
     long = phone.payload([ev("crit", "x" * 500)])
     assert len(long["body"]) <= 300 and len(long["title"]) <= 80
 
@@ -171,9 +171,9 @@ def test_config_new_keys(tmp_path):
 
 
 def test_drive_controller_limits():
-    s = {"cpu": {}, "ram": {}, "gpus": [], "temps": [{"name": "KINGSTON řadič", "temp_c": 74, "kind": "drive_ctrl"}]}
+    s = {"cpu": {}, "ram": {}, "gpus": [], "temps": [{"name": "KINGSTON controller", "temp_c": 74, "kind": "drive_ctrl"}]}
     checks, _ = collect(s, AlertsConfig())
-    assert [level_of(c) for c in checks] == [0] and checks[0].group == "řadiče disků"  # 74 < 85: a normal controller
+    assert [level_of(c) for c in checks] == [0] and checks[0].group == "drive controllers"  # 74 < 85: a normal controller
     s["temps"][0]["temp_c"] = 90
     assert level_of(collect(s, AlertsConfig())[0][0]) == WARN
     s["temps"][0]["temp_c"] = 96

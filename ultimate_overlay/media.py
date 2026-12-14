@@ -36,7 +36,7 @@ def app_name(app_id: str) -> str:
     head, _, tail = base.rpartition("_")
     if head and len(tail) == 13 and tail.isalnum():  # packaged app: [Publisher.]App_<13-char publisher hash>
         base = head.split(".")[-1]
-    return base[:24] or "Přehrávač"
+    return base[:24] or "Player"
 
 
 def pick_session(sessions: list[Any], current: Any, playing_status: Any) -> Any:
@@ -125,7 +125,7 @@ class MediaController:
                 try:
                     self._thumb = await self._read_thumb(props.thumbnail)
                 except Exception:  # noqa: BLE001
-                    log.debug("Náhled se nepodařilo načíst", exc_info=True)
+                    log.debug("Could not load the thumbnail", exc_info=True)
         out["thumb"] = self._thumb
         return out
 
@@ -148,7 +148,7 @@ class MediaController:
         try:
             return self._call(self._snapshot())
         except Exception:  # noqa: BLE001
-            log.debug("Stav přehrávání se nepodařilo načíst", exc_info=True)
+            log.debug("Could not read the playback state", exc_info=True)
             self._mgr = None
             return dict(EMPTY)
 
@@ -158,7 +158,7 @@ class MediaController:
             if self._call(self._command(name)):
                 return True
         except Exception:  # noqa: BLE001
-            log.debug("Příkaz %s přes SMTC selhal", name, exc_info=True)
+            log.debug("Command %s via SMTC failed", name, exc_info=True)
         from .hotkeys import VK_MEDIA, send_media_key
 
         if name in VK_MEDIA:
@@ -181,7 +181,7 @@ def get_volume() -> dict:
         ep = _endpoint()
         return {"level": round(float(ep.GetMasterVolumeLevelScalar()) * 100), "muted": bool(ep.GetMute())}
     except Exception:  # noqa: BLE001
-        log.debug("Hlasitost se nepodařilo načíst", exc_info=True)
+        log.debug("Could not read the volume", exc_info=True)
         return {"level": None, "muted": False}
 
 
@@ -193,5 +193,5 @@ def set_volume(level: float | None = None, muted: bool | None = None) -> dict:
         if muted is not None:
             ep.SetMute(1 if muted else 0, None)
     except Exception:  # noqa: BLE001
-        log.debug("Hlasitost se nepodařilo nastavit", exc_info=True)
+        log.debug("Could not set the volume", exc_info=True)
     return get_volume()

@@ -87,8 +87,8 @@ def read_adapters() -> dict[int, dict]:  # pragma: no cover - registry
 
 
 # NVML clock-throttle bits that mean trouble (a software power cap or an idle GPU is normal operation).
-THROTTLE_BITS = {0x08: "hardwarová ochrana", 0x20: "teplota (software)", 0x40: "teplota (hardware)",
-                 0x80: "napájení (power brake)"}
+THROTTLE_BITS = {0x08: "hardware protection", 0x20: "temperature (software)", 0x40: "temperature (hardware)",
+                 0x80: "power (power brake)"}
 
 
 def throttle_reasons(bits: int) -> list[str]:
@@ -124,7 +124,7 @@ class GpuSensors:
         try:
             self._adapters = read_adapters()
         except Exception:  # noqa: BLE001
-            log.debug("Seznam grafických adaptérů se nepodařilo načíst", exc_info=True)
+            log.debug("Could not list the graphics adapters", exc_info=True)
         try:
             import win32pdh
 
@@ -134,7 +134,7 @@ class GpuSensors:
             win32pdh.CollectQueryData(q)  # rates need two collections
             self._pdh, self._q = win32pdh, q
         except Exception:  # noqa: BLE001
-            log.info("Čítače výkonu GPU nejsou k dispozici.", exc_info=True)
+            log.info("GPU performance counters are not available.", exc_info=True)
         try:
             import pynvml
 
@@ -167,7 +167,7 @@ class GpuSensors:
         try:
             hotspot, extra = nvapi.interpret(self._nv_extra.read())
         except Exception:  # noqa: BLE001 - undocumented call: any failure switches it off for good
-            log.info("Čtení dalších čidel NVIDIA selhalo, vypínám je.", exc_info=True)
+            log.info("Reading extra NVIDIA sensors failed, turning them off.", exc_info=True)
             self._nv_extra = None
             return {}
         out: dict = {}
@@ -212,7 +212,7 @@ class GpuSensors:
                         pass
                 rows.append(row)
             except Exception:  # noqa: BLE001
-                log.debug("NVML čtení selhalo", exc_info=True)
+                log.debug("NVML read failed", exc_info=True)
         return rows
 
     def sample_light(self) -> list[dict]:
@@ -229,5 +229,5 @@ class GpuSensors:
                 util = aggregate_utilization(p.GetFormattedCounterArray(self._c_util, p.PDH_FMT_DOUBLE))
                 mem = aggregate_memory(p.GetFormattedCounterArray(self._c_mem, p.PDH_FMT_LARGE))
             except Exception:  # noqa: BLE001 - e.g. no instances right now
-                log.debug("Čítače GPU selhaly", exc_info=True)
+                log.debug("GPU counters failed", exc_info=True)
         return merge(self._adapters, util, mem, self._nvidia())

@@ -4,6 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Ultimate Overlay: panel na klávesovou zkratku pro Windows 11 (média, výkon PC, stav hardwaru, Jarvis). S uživatelem mluv česky;
 kód, identifikátory a commit zprávy anglicky. Uživatelská dokumentace je v `README.md`.
+**UI a všechny texty viditelné uživateli (okno, upozornění, tray, hlášky, logy) jsou anglicky** – repo je veřejné.
 
 ## Příkazy
 ```powershell

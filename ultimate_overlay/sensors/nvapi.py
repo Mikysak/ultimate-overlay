@@ -28,13 +28,13 @@ def interpret(temps: list[float]) -> tuple[float | None, list[dict]]:
 
     if valid(0):  # RTX 30/40 layout
         hotspot = round(temps[1], 1) if valid(1) else None
-        names = {9: "paměti"}
+        names = {9: "memory"}
         rest = range(2, len(temps))
     else:  # RTX 50 layout: slot 1 is the core, there is no hot spot sensor
         hotspot = None
-        names = {2: "paměti"}
+        names = {2: "memory"}
         rest = range(2, len(temps))
-    extra = [{"name": names.get(i, f"čidlo {i}"), "temp_c": round(temps[i], 1)} for i in rest if valid(i)]
+    extra = [{"name": names.get(i, f"sensor {i}"), "temp_c": round(temps[i], 1)} for i in rest if valid(i)]
     return hotspot, extra
 
 
@@ -57,7 +57,7 @@ class ThermalSensors:  # pragma: no cover - needs the NVIDIA driver
         def fn(fid: int, *argtypes: Any) -> Any:
             ptr = lib.nvapi_QueryInterface(fid)
             if not ptr:
-                raise OSError(f"NVAPI: rozhraní {fid:#x} není k dispozici")
+                raise OSError(f"NVAPI: interface {fid:#x} is not available")
             return ctypes.CFUNCTYPE(ctypes.c_int, *argtypes)(ptr)
 
         self._lib, self._struct = lib, Sensors
@@ -67,7 +67,7 @@ class ThermalSensors:  # pragma: no cover - needs the NVIDIA driver
         count = ctypes.c_uint()
         if fn(ID_ENUM_GPUS, ctypes.POINTER(ctypes.c_void_p * 64), ctypes.POINTER(ctypes.c_uint))(
                 ctypes.byref(handles), ctypes.byref(count)) != 0 or count.value != 1:
-            raise OSError("NVAPI: čekám právě jednu kartu NVIDIA")  # with more cards the order is not NVML's
+            raise OSError("NVAPI: expecting exactly one NVIDIA card")  # with more cards the order is not NVML's
         self._gpu = handles[0]
         self._get = fn(ID_THERMAL_SENSORS, ctypes.c_void_p, ctypes.POINTER(Sensors))
         self._mask = 0
@@ -76,7 +76,7 @@ class ThermalSensors:  # pragma: no cover - needs the NVIDIA driver
                 break
             self._mask |= 1 << bit
         if not self._mask:
-            raise OSError("NVAPI: žádná teplotní čidla")
+            raise OSError("NVAPI: no temperature sensors")
 
     def _query(self, mask: int) -> Any:
         s = self._struct()
@@ -96,5 +96,5 @@ def open_sensors() -> Any:  # pragma: no cover - needs the NVIDIA driver
     try:
         return ThermalSensors()
     except Exception as exc:  # noqa: BLE001
-        log.info("Další teplotní čidla NVIDIA nejsou k dispozici (%s).", exc)
+        log.info("Extra NVIDIA temperature sensors are not available (%s).", exc)
         return None

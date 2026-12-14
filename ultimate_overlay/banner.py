@@ -12,7 +12,7 @@ from .screen import work_area
 
 log = logging.getLogger(__name__)
 
-TITLE = "Ultimate Overlay – upozornění"
+TITLE = "Ultimate Overlay – alert"
 UI_FILE = Path(__file__).resolve().parent / "ui" / "banner.html"
 WIDTH, MAX_LINES = 440, 4
 HEAD_PX, LINE_PX, PAD_PX = 26, 22, 22  # must match ui/banner.html
@@ -37,8 +37,8 @@ def banner_payload(alerts: list[dict]) -> dict:
     lines = [{"level": a.get("level", "warn"), "text": str(a.get("text", ""))[:120]} for a in rows[:MAX_LINES]]
     more = len(rows) - len(lines)
     if more > 0:
-        lines[-1] = {"level": "warn", "text": f"… a další ({more + 1})"}
-    return {"level": "crit" if crit else "warn", "title": "Hardware: kritický stav" if crit else "Hardware: pozor",
+        lines[-1] = {"level": "warn", "text": f"… and more ({more + 1})"}
+    return {"level": "crit" if crit else "warn", "title": "Hardware: critical" if crit else "Hardware: attention",
             "lines": lines, "height": banner_height(len(lines))}
 
 
@@ -104,7 +104,7 @@ class Banner:  # pragma: no cover - GUI
                 user32.SetWindowPos(hwnd, ctypes.c_void_p(-1), x, y, w, h, 0x0010)
                 user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
             except Exception:  # noqa: BLE001
-                log.exception("Upozornění se nepodařilo zobrazit")
+                log.exception("Could not show the alert")
                 return False
             if self._timer is not None:
                 self._timer.cancel()
@@ -131,7 +131,7 @@ class Banner:  # pragma: no cover - GUI
             if self.window is not None:
                 self.window.destroy()
         except Exception:  # noqa: BLE001
-            log.debug("Okno upozornění se nepodařilo zavřít", exc_info=True)
+            log.debug("Could not close the alert window", exc_info=True)
 
     @staticmethod
     def _beep(critical: bool) -> None:
@@ -141,4 +141,4 @@ class Banner:  # pragma: no cover - GUI
             winsound.PlaySound("SystemHand" if critical else "SystemExclamation",
                                winsound.SND_ALIAS | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
         except Exception:  # noqa: BLE001 - no audio device
-            log.debug("Zvuk upozornění selhal", exc_info=True)
+            log.debug("Alert sound failed", exc_info=True)

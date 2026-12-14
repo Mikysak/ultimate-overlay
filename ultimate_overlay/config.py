@@ -92,7 +92,7 @@ class ServerConfig:
 class JarvisConfig:
     enabled: bool = True  # show the state of the local voice agent when it runs
     url: str = "http://127.0.0.1:8765"
-    app_dir: str = ""  # Jarvis project folder; set = button "Otevřít Jarvise" (runs .venv\Scripts\pythonw.exe -m voice_agent app)
+    app_dir: str = ""  # Jarvis project folder; set = button "Open Jarvis" (runs .venv\Scripts\pythonw.exe -m voice_agent app)
 
 
 @dataclass
@@ -111,15 +111,15 @@ def _merge(obj: Any, data: dict, path: str = "") -> None:
     known = {f.name: f for f in fields(obj)}
     for key, value in data.items():
         if key not in known:
-            raise ValueError(f"neznámý klíč v konfiguraci: {path}{key}")
+            raise ValueError(f"unknown key in the configuration: {path}{key}")
         cur = getattr(obj, key)
         if is_dataclass(cur):
             if not isinstance(value, dict):
-                raise ValueError(f"{path}{key} musí být tabulka")
+                raise ValueError(f"{path}{key} must be a table")
             _merge(cur, value, f"{path}{key}.")
         elif isinstance(cur, dict):
             if not isinstance(value, dict):
-                raise ValueError(f"{path}{key} musí být tabulka")
+                raise ValueError(f"{path}{key} must be a table")
             cur.update({str(k): v for k, v in value.items()})
         else:
             setattr(obj, key, value)
@@ -137,22 +137,22 @@ def load(path: str | Path | None = None, local: str | Path | None = None) -> Con
                 data = tomli.load(f)
             if "discord" in data:  # the Discord section was removed: an old file must still load
                 data.pop("discord")
-                log.info("Sekce [discord] v %s se ignoruje (Discord už overlay nemá).", p.name)
+                log.info("Section [discord] in %s is ignored (the overlay no longer has Discord).", p.name)
             _merge(cfg, data)
     if cfg.window.side not in ("right", "left"):
-        raise ValueError("window.side musí být 'right' nebo 'left'")
+        raise ValueError("window.side must be 'right' or 'left'")
     if cfg.layout.mode not in ("panel", "sections"):
-        raise ValueError("layout.mode musí být 'panel' nebo 'sections'")
+        raise ValueError("layout.mode must be 'panel' or 'sections'")
     cfg.sensors.interval_ms = max(250, int(cfg.sensors.interval_ms))
     a = cfg.alerts
     for f in fields(a):
         if f.name not in ("enabled", "sound", "phone", "phone_level", "phone_temps_only", "banner_temps_only"):
             value = getattr(a, f.name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-                raise ValueError(f"alerts.{f.name} musí být nezáporné číslo")
+                raise ValueError(f"alerts.{f.name} must be a non-negative number")
     a.interval_s = max(2.0, float(a.interval_s))
     if a.phone_level not in ("crit", "warn"):
-        raise ValueError("alerts.phone_level musí být 'crit' nebo 'warn'")
+        raise ValueError("alerts.phone_level must be 'crit' or 'warn'")
     if not isinstance(cfg.server.port, int) or isinstance(cfg.server.port, bool) or not 0 <= cfg.server.port <= 65535:
-        raise ValueError("server.port musí být číslo 0-65535")
+        raise ValueError("server.port must be a number 0-65535")
     return cfg

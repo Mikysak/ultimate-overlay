@@ -19,7 +19,7 @@ LEVEL_NAMES = {OK: "ok", WARN: "warn", CRIT: "crit"}
 @dataclass
 class Check:
     key: str  # stable identity of the watched quantity
-    title: str  # "RTX 5070: teplota"
+    title: str  # "RTX 5070: temperature"
     value: float | None = None
     unit: str = ""
     warn: float | None = None
@@ -59,7 +59,7 @@ def short_name(name: str) -> str:
     """'NVIDIA GeForce RTX 5070' -> 'RTX 5070'."""
     for junk in ("NVIDIA ", "GeForce ", "AMD ", "Intel(R) ", "(TM)", "(R)"):
         name = name.replace(junk, "")
-    return " ".join(name.split()) or "Grafika"
+    return " ".join(name.split()) or "GPU"
 
 
 def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
@@ -70,22 +70,22 @@ def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
     cpu = sample.get("cpu") or {}
     temp, load = cpu.get("temp_c"), cpu.get("percent")
     if temp is None:
-        missing.append("teplota procesoru")
+        missing.append("CPU temperature")
     else:
         if a.cpu_temp_warn or a.cpu_temp_crit:
-            checks.append(Check("cpu.temp", "Procesor: teplota", round(temp), "°C", a.cpu_temp_warn or None,
-                                a.cpu_temp_crit or None, 3, group="teplota procesoru"))
+            checks.append(Check("cpu.temp", "CPU: temperature", round(temp), "°C", a.cpu_temp_warn or None,
+                                a.cpu_temp_crit or None, 3, group="CPU temperature"))
         if a.cpu_idle_temp and load is not None:
             hot_idle = temp >= a.cpu_idle_temp and load < 20
-            checks.append(Check("cpu.idle_heat", "Procesor: teplota bez zátěže", level=WARN if hot_idle else OK,
-                                text=f"Procesor má {temp:.0f} °C při zátěži jen {load:.0f} % – zkontroluj chlazení",
+            checks.append(Check("cpu.idle_heat", "CPU: temperature at idle", level=WARN if hot_idle else OK,
+                                text=f"CPU is at {temp:.0f} °C with only {load:.0f} % load – check the cooling",
                                 sustain_s=60))
     if cpu.get("power_w") is not None and a.cpu_power_w:
-        checks.append(Check("cpu.power", "Procesor: příkon", cpu["power_w"], "W", a.cpu_power_w, None, 10,
-                            group="příkon procesoru"))
+        checks.append(Check("cpu.power", "CPU: power draw", cpu["power_w"], "W", a.cpu_power_w, None, 10,
+                            group="CPU power draw"))
     ram = sample.get("ram") or {}
     if ram.get("percent") is not None and (a.ram_warn or a.ram_crit):
-        checks.append(Check("ram", "Paměť RAM zaplněná na", round(ram["percent"]), "%", a.ram_warn or None,
+        checks.append(Check("ram", "RAM usage", round(ram["percent"]), "%", a.ram_warn or None,
                             a.ram_crit or None, 3, group="RAM"))
 
     for g in sample.get("gpus") or []:
@@ -95,46 +95,46 @@ def collect(sample: dict[str, Any], a: Any) -> tuple[list[Check], list[str]]:
         if t is not None:
             crit = a.gpu_temp_crit or g.get("temp_limit_c") or 90
             warn = min(a.gpu_temp_warn, crit - 3) if a.gpu_temp_warn else None
-            checks.append(Check(key + ".temp", f"{name}: teplota", t, "°C", warn, crit, 3, group="teplota grafiky"))
+            checks.append(Check(key + ".temp", f"{name}: temperature", t, "°C", warn, crit, 3, group="GPU temperature"))
             if a.gpu_idle_temp and pct is not None:
                 hot_idle = t >= a.gpu_idle_temp and pct < 15
-                checks.append(Check(key + ".idle_heat", f"{name}: teplota bez zátěže", level=WARN if hot_idle else OK,
-                                    text=f"{name} má {t:.0f} °C při zátěži jen {pct:.0f} % – zkontroluj chlazení",
+                checks.append(Check(key + ".idle_heat", f"{name}: temperature at idle", level=WARN if hot_idle else OK,
+                                    text=f"{name} is at {t:.0f} °C with only {pct:.0f} % load – check the cooling",
                                     sustain_s=60))
             if a.fan_stop_temp and g.get("fan_percent") is not None:
                 stopped = g["fan_percent"] == 0 and t >= a.fan_stop_temp
-                checks.append(Check(key + ".fan", f"{name}: větrák", level=WARN if stopped else OK,
-                                    text=f"{name}: větrák stojí při {t:.0f} °C", sustain_s=20))
+                checks.append(Check(key + ".fan", f"{name}: fan", level=WARN if stopped else OK,
+                                    text=f"{name}: fan stopped at {t:.0f} °C", sustain_s=20))
         hot = [("hotspot", "hotspot", g.get("hotspot_c"))] if g.get("hotspot_c") is not None else []
         hot += [(x["name"], x["name"], x["temp_c"]) for x in g.get("extra_temps") or []]
         for slot, label, value in hot:
             if a.gpu_hot_temp_warn or a.gpu_hot_temp_crit:
                 checks.append(Check(f"{key}.{slot}", f"{name}: {label}", round(value), "°C",
                                     a.gpu_hot_temp_warn or None, a.gpu_hot_temp_crit or None, 3,
-                                    group="další čidla grafiky"))
+                                    group="other GPU sensors"))
         if g.get("power_w") is not None:
             limit = a.gpu_power_w or (round(g["power_limit_w"] * 1.1) if g.get("power_limit_w") else 0)
             if limit:
-                checks.append(Check(key + ".power", f"{name}: příkon", g["power_w"], "W", limit, None, 15,
-                                    group="příkon grafiky"))
+                checks.append(Check(key + ".power", f"{name}: power draw", g["power_w"], "W", limit, None, 15,
+                                    group="GPU power draw"))
         if a.vram_warn and g.get("mem_used_mb") is not None and (g.get("mem_total_mb") or 0) >= 2048:
             used = round(g["mem_used_mb"] / g["mem_total_mb"] * 100)
-            checks.append(Check(key + ".vram", f"{name}: VRAM zaplněná na", used, "%", a.vram_warn, None, 2,
+            checks.append(Check(key + ".vram", f"{name}: VRAM usage", used, "%", a.vram_warn, None, 2,
                                 group="VRAM"))
         if "throttle" in g:
             reasons = g.get("throttle") or []
-            thermal = any("teplot" in r for r in reasons)
-            checks.append(Check(key + ".throttle", f"{name}: zpomalení",
+            thermal = any("temperature" in r for r in reasons)
+            checks.append(Check(key + ".throttle", f"{name}: throttling",
                                 level=(CRIT if thermal else WARN) if reasons else OK,
-                                text=f"{name} snižuje výkon: {', '.join(reasons)}", sustain_s=5))
+                                text=f"{name} is reducing performance: {', '.join(reasons)}", sustain_s=5))
 
-    limits = {"drive": (a.drive_temp_warn, a.drive_temp_crit, "teploty disků"),
-              "drive_ctrl": (a.drive_ctrl_temp_warn, a.drive_ctrl_temp_crit, "řadiče disků"),
-              "gpu": (a.gpu_hot_temp_warn, a.gpu_hot_temp_crit, "další čidla grafiky")}
+    limits = {"drive": (a.drive_temp_warn, a.drive_temp_crit, "drive temperatures"),
+              "drive_ctrl": (a.drive_ctrl_temp_warn, a.drive_ctrl_temp_crit, "drive controllers"),
+              "gpu": (a.gpu_hot_temp_warn, a.gpu_hot_temp_crit, "other GPU sensors")}
     for x in sample.get("temps") or []:
-        warn, crit, group = limits.get(x.get("kind"), (a.board_temp_warn, a.board_temp_crit, "teploty desky"))
+        warn, crit, group = limits.get(x.get("kind"), (a.board_temp_warn, a.board_temp_crit, "board temperatures"))
         if warn or crit:
-            checks.append(Check("temp." + x["name"], f"{x['name']}: teplota", x["temp_c"], "°C", warn or None,
+            checks.append(Check("temp." + x["name"], f"{x['name']}: temperature", x["temp_c"], "°C", warn or None,
                                 crit or None, 3, group=group))
     return checks, missing
 
@@ -202,7 +202,7 @@ class HealthMonitor:
                 if now - st.fall_since >= self.clear_s:
                     st.level, st.fall_since = raw, None
                     if raw == OK:
-                        self._event("cleared", c.key, OK, f"V pořádku: {c.title.rstrip(':')}")
+                        self._event("cleared", c.key, OK, f"OK again: {c.title.rstrip(':')}")
                     else:
                         st.text = describe(c, raw)
             else:
@@ -216,7 +216,7 @@ class HealthMonitor:
             return notify
         for key in [k for k in self._states if k not in seen]:  # the sensor went away
             if self._states[key].level:
-                self._event("cleared", key, OK, f"Údaj už není k dispozici: {self._states[key].text}")
+                self._event("cleared", key, OK, f"Reading no longer available: {self._states[key].text}")
             del self._states[key]
         self._watched = sorted({c.group for c in checks if c.group})
         self._missing = list(missing or [])

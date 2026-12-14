@@ -68,7 +68,7 @@ class Sampler:
         try:
             out["gpus"] = self._gpu.sample_light()
         except Exception:  # noqa: BLE001
-            log.debug("GPU snímače selhaly", exc_info=True)
+            log.debug("GPU sensors failed", exc_info=True)
             out["gpus"] = []
         self._add_hwinfo(out)
         out["light"] = True
@@ -81,7 +81,7 @@ class Sampler:
         try:
             out["gpus"] = self._gpu.sample()
         except Exception:  # noqa: BLE001
-            log.debug("GPU snímače selhaly", exc_info=True)
+            log.debug("GPU sensors failed", exc_info=True)
             out["gpus"] = []
         self._add_hwinfo(out)
         self._hist["cpu"].append(out["cpu"]["percent"])
@@ -101,7 +101,7 @@ class Sampler:
                 try:
                     self._notify(self.sample_light())
                 except Exception:  # noqa: BLE001
-                    log.exception("Hlídání hardwaru selhalo")
+                    log.exception("Hardware monitoring failed")
                 self.active.wait(self.watch_interval)  # showing the overlay wakes it at once
                 continue
             t0 = time.monotonic()
@@ -111,7 +111,7 @@ class Sampler:
                     self._latest = data
                 self._notify(data)
             except Exception:  # noqa: BLE001
-                log.exception("Vzorkování snímačů selhalo")
+                log.exception("Sensor sampling failed")
             self._stop.wait(max(0.05, self.interval - (time.monotonic() - t0)))
 
     def _notify(self, data: dict[str, Any]) -> None:

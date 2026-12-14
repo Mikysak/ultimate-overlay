@@ -97,7 +97,7 @@ def test_app_name():
     assert app_name("Claude_pzs8sxrjxfjjc") == "Claude"
     assert app_name("Contoso.Player_8wekyb3d8bbwe!App") == "Player"
     assert app_name("my_player.exe") == "my_player"
-    assert app_name("") == "Přehrávač"
+    assert app_name("") == "Player"
 
 
 def test_pick_session_prefers_the_one_that_is_playing():

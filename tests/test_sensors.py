@@ -54,11 +54,11 @@ def test_merge_without_nvml_and_with_an_unlisted_nvidia_card():
 
 def test_nvapi_slot_layouts():
     rtx5070 = [255.0, 45.5, 50.0] + [255.0] * 14  # as read on this PC: slot 1 = core, slot 2 = memory junction
-    assert nvapi.interpret(rtx5070) == (None, [{"name": "paměti", "temp_c": 50.0}])  # no hot spot on RTX 50
+    assert nvapi.interpret(rtx5070) == (None, [{"name": "memory", "temp_c": 50.0}])  # no hot spot on RTX 50
     rtx40 = [60.0, 72.3] + [255.0] * 7 + [68.0]  # slot 0 = core (comes from NVML), 1 = hot spot, 9 = memory
-    assert nvapi.interpret(rtx40) == (72.3, [{"name": "paměti", "temp_c": 68.0}])
+    assert nvapi.interpret(rtx40) == (72.3, [{"name": "memory", "temp_c": 68.0}])
     assert nvapi.interpret([255.0, 255.0, 0.0]) == (None, []) and nvapi.interpret([]) == (None, [])
-    assert nvapi.interpret([255.0, 40.0, 41.0, 42.0])[1][1] == {"name": "čidlo 3", "temp_c": 42.0}
+    assert nvapi.interpret([255.0, 40.0, 41.0, 42.0])[1][1] == {"name": "sensor 3", "temp_c": 42.0}
 
 
 # --- HWiNFO ----------------------------------------------------------------------------------------
@@ -105,7 +105,7 @@ def test_hwinfo_parse_and_summary():
     assert out["cpu_temp_c"] == 58.4 and out["cpu_power_w"] == 42
     assert out["temps"] == [{"name": "Samsung SSD 990 PRO 2TB", "temp_c": 44, "kind": "drive"},
                             {"name": "Motherboard", "temp_c": 36, "kind": "board"},
-                            {"name": "Samsung SSD 990 PRO řadič", "temp_c": 74, "kind": "drive_ctrl"}]
+                            {"name": "Samsung SSD 990 PRO controller", "temp_c": 74, "kind": "drive_ctrl"}]
 
 
 def test_hwinfo_drive_controller_takes_hottest_secondary_sensor_per_drive():
@@ -116,7 +116,7 @@ def test_hwinfo_drive_controller_takes_hottest_secondary_sensor_per_drive():
          (hwinfo.TYPE_TEMP, 0, "Drive Temperature 3", "°C", 74.0),
          (hwinfo.TYPE_TEMP, 1, "Drive Temperature", "°C", 30.0)])  # no secondary sensors: no controller item
     temps = hwinfo.summarize(hwinfo.parse(buf))["temps"]
-    assert {"name": "KINGSTON SFYRD2000G řadič", "temp_c": 74, "kind": "drive_ctrl"} in temps
+    assert {"name": "KINGSTON SFYRD2000G controller", "temp_c": 74, "kind": "drive_ctrl"} in temps
     assert [t["kind"] for t in temps].count("drive_ctrl") == 1
     assert [t["kind"] for t in temps].count("drive") == 2
 
@@ -129,8 +129,8 @@ def test_hwinfo_gpu_hot_spot_and_memory_temperatures():
          (hwinfo.TYPE_TEMP, 0, "GPU Hot Spot Temperature", "°C", 75.4),
          (hwinfo.TYPE_TEMP, 0, "GPU Memory Junction Temperature", "°C", 70.0)])
     temps = hwinfo.summarize(hwinfo.parse(buf))["temps"]
-    assert temps == [{"name": "Grafika: hotspot", "temp_c": 75, "kind": "gpu"},
-                     {"name": "Grafika: paměti", "temp_c": 70, "kind": "gpu"},
+    assert temps == [{"name": "GPU: hotspot", "temp_c": 75, "kind": "gpu"},
+                     {"name": "GPU: memory", "temp_c": 70, "kind": "gpu"},
                      {"name": "Samsung SSD", "temp_c": 40, "kind": "drive"}]
 
 

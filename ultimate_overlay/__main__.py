@@ -25,13 +25,13 @@ def install_crash_hooks(crash_path: Path) -> bool:
         if issubclass(exc_type, KeyboardInterrupt):
             sys.__excepthook__(exc_type, exc, tb)
             return
-        crashlog.critical("Neošetřená výjimka v hlavním vlákně", exc_info=(exc_type, exc, tb))
+        crashlog.critical("Unhandled exception in the main thread", exc_info=(exc_type, exc, tb))
 
     def on_thread(args) -> None:
         if args.exc_type is SystemExit:
             return
         name = args.thread.name if args.thread else "?"
-        crashlog.critical("Neošetřená výjimka ve vlákně %s", name,
+        crashlog.critical("Unhandled exception in thread %s", name,
                           exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
 
     sys.excepthook = on_main
@@ -44,15 +44,15 @@ def install_crash_hooks(crash_path: Path) -> bool:
         faulthandler.enable(file=_crash_file, all_threads=True)
         return True
     except OSError:
-        crashlog.warning("crash.log se nepodařilo otevřít", exc_info=True)
+        crashlog.warning("Could not open crash.log", exc_info=True)
         return False
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="ultimate_overlay", description="Overlay: média, výkon PC, stav hardwaru, Jarvis.")
-    p.add_argument("--config", default=None, help="cesta ke config.toml (výchozí: vedle balíčku)")
+    p = argparse.ArgumentParser(prog="ultimate_overlay", description="Overlay: media, PC performance, hardware status, Jarvis.")
+    p.add_argument("--config", default=None, help="path to config.toml (default: next to the package)")
     p.add_argument("--visible", action="store_true", help="po startu overlay rovnou zobrazit")
-    p.add_argument("--sample", action="store_true", help="vypsat jeden vzorek snímačů a médií jako JSON a skončit")
+    p.add_argument("--sample", action="store_true", help="print one sensor + media sample as JSON and exit")
     p.add_argument("--log-file", default=None)
     a = p.parse_args(argv)
 
@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(1.0)  # rates and CPU load need two readings
         out = {"sensors": s.sample_once(), "media": MediaController().snapshot(), "volume": get_volume()}
         if out["media"].get("thumb"):
-            out["media"]["thumb"] = f"<{len(out['media']['thumb'])} znaků>"
+            out["media"]["thumb"] = f"<{len(out['media']['thumb'])} chars>"
         out["sensors"].pop("history", None)
         if cfg.alerts.enabled:  # what the health watch would say about this sample (without the debounce)
             from . import health

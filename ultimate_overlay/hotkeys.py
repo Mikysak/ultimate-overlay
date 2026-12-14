@@ -30,7 +30,7 @@ def parse_hotkey(spec: str, need_modifier: bool = True) -> tuple[int, int]:
         if p in _MODS:
             mods |= _MODS[p]
         elif vk is not None:
-            raise ValueError(f"zkratka smí mít jen jednu klávesu: {spec!r}")
+            raise ValueError(f"a hotkey may have only one key: {spec!r}")
         elif p in _KEYS:
             vk = _KEYS[p]
         elif len(p) == 1 and (p.isalpha() or p.isdigit()):
@@ -38,9 +38,9 @@ def parse_hotkey(spec: str, need_modifier: bool = True) -> tuple[int, int]:
         elif p.startswith("f") and p[1:].isdigit() and 1 <= int(p[1:]) <= 24:
             vk = 0x70 + int(p[1:]) - 1
         else:
-            raise ValueError(f"neznámá klávesa {p!r} ve zkratce {spec!r}")
+            raise ValueError(f"unknown key {p!r} in hotkey {spec!r}")
     if vk is None or (need_modifier and not mods):
-        raise ValueError(f"zkratka potřebuje modifikátor a klávesu: {spec!r}")
+        raise ValueError(f"a hotkey needs a modifier and a key: {spec!r}")
     return mods, vk
 
 
@@ -96,7 +96,7 @@ class HotkeyThread(threading.Thread):
                 ids[i] = name
             else:
                 self.failed.append(name)
-                log.warning("Zkratku %s se nepodařilo zaregistrovat (používá ji jiná aplikace?).", name)
+                log.warning("Could not register hotkey %s (used by another application?).", name)
         self.ready.set()
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:

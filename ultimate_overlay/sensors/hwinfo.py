@@ -24,8 +24,8 @@ _CPU_TEMP_LABELS = ("cpu (tctl/tdie)", "cpu die (average)", "cpu package", "cpu 
 
 
 # label prefix (lower case) -> name shown; the plain "GPU Temperature" comes from the vendor library instead
-_GPU_EXTRA = (("gpu hot spot", "Grafika: hotspot"), ("gpu hotspot", "Grafika: hotspot"),
-              ("gpu memory junction", "Grafika: paměti"), ("gpu memory temperature", "Grafika: paměti"))
+_GPU_EXTRA = (("gpu hot spot", "GPU: hotspot"), ("gpu hotspot", "GPU: hotspot"),
+              ("gpu memory junction", "GPU: memory"), ("gpu memory temperature", "GPU: memory"))
 
 
 def _text(raw: bytes) -> str:
@@ -35,12 +35,12 @@ def _text(raw: bytes) -> str:
 def parse(buf: bytes) -> list[dict]:
     """All readings as [{sensor, label, type, unit, value}]. Raises ValueError for a dead / foreign buffer."""
     if len(buf) < HEADER.size:
-        raise ValueError("příliš krátká sdílená paměť")
+        raise ValueError("shared memory too short")
     sig, _ver, _rev, _poll, s_off, s_size, s_num, r_off, r_size, r_num = HEADER.unpack_from(buf, 0)
     if sig != SIGNATURE_LIVE:
-        raise ValueError(f"neplatný podpis sdílené paměti: {sig!r}")
+        raise ValueError(f"invalid shared memory signature: {sig!r}")
     if s_size < 264 or r_size < 316 or s_num > 4096 or r_num > 65536:
-        raise ValueError("nečekaná velikost prvků sdílené paměti")
+        raise ValueError("unexpected shared memory element size")
     sensors = []
     for i in range(s_num):
         base = s_off + i * s_size
@@ -117,7 +117,7 @@ def summarize(readings: list[dict]) -> dict[str, Any]:
                 hottest[r["sensor"]] = (r["value"], r["sensor"])
     for value, sensor in hottest.values():
         if len(out["temps"]) < 12:
-            out["temps"].append({"name": _drive_name(sensor)[:20].rstrip() + " řadič", "temp_c": round(value),
+            out["temps"].append({"name": _drive_name(sensor)[:20].rstrip() + " controller", "temp_c": round(value),
                                  "kind": "drive_ctrl"})
     return out
 
@@ -185,7 +185,7 @@ def ensure_running(task: str, is_running: Any = None, run: Any = None) -> str:
     try:
         code = run(start_command(task.strip()))
     except Exception:  # noqa: BLE001 - schtasks missing / timed out
-        log.debug("Spuštění úlohy HWiNFO selhalo", exc_info=True)
+        log.debug("Starting the HWiNFO task failed", exc_info=True)
         return "failed"
     return "started" if code == 0 else "no-task"
 
@@ -198,5 +198,5 @@ def sample() -> dict[str, Any] | None:
             return None
         return summarize(parse(raw))
     except Exception:  # noqa: BLE001
-        log.debug("HWiNFO sdílená paměť: čtení selhalo", exc_info=True)
+        log.debug("HWiNFO shared memory: read failed", exc_info=True)
         return None

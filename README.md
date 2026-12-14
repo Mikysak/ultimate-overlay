@@ -9,6 +9,8 @@ shows a non-intrusive alert that never steals focus and lets mouse clicks pass t
 
 An optional integration shows the status of the Jarvis local voice assistant. It does nothing when Jarvis is not running.
 
+![Ultimate Overlay in the sections layout: PC performance, clock and now playing](docs/images/overlay-sections.png)
+
 ## Features
 
 | Card / section | What it does | Data source |

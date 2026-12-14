@@ -14,7 +14,7 @@ from typing import Any, Callable
 log = logging.getLogger(__name__)
 
 TITLE_MAX, BODY_MAX = 80, 300
-TITLES = {"crit": "Hardware: kritický stav", "warn": "Hardware: pozor"}
+TITLES = {"crit": "Hardware: critical", "warn": "Hardware: attention"}
 
 
 def allowed_url(url: str) -> bool:
@@ -68,7 +68,7 @@ def send(url: str, data: dict[str, Any], opener: Callable[..., Any] | None = Non
             resp.read()
         return True
     except Exception:  # noqa: BLE001
-        log.debug("Odeslání upozornění Jarvisovi selhalo", exc_info=True)
+        log.debug("Sending the alert to Jarvis failed", exc_info=True)
         return False
 
 

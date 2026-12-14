@@ -42,7 +42,7 @@ def _round_on_show(window: Any, title: str) -> None:  # pragma: no cover - GUI
             screen.round_window(hwnd)
             screen.hide_from_taskbar(hwnd)  # also on the very first (loading) show
         except Exception:  # noqa: BLE001
-            log.debug("Zakulacení rohů okna %s selhalo", title, exc_info=True)
+            log.debug("Rounding the corners of window %s failed", title, exc_info=True)
     try:
         window.events.shown += apply
     except Exception:  # noqa: BLE001
@@ -96,7 +96,7 @@ class StatePoller(threading.Thread):
                 with self._lock:
                     self._state.update(new)
             except Exception:  # noqa: BLE001
-                log.exception("Načtení stavu selhalo")
+                log.exception("Reading the state failed")
             self.kick.wait(1.0)
             self.kick.clear()
 
@@ -195,7 +195,7 @@ class Api:
         from . import jarvis
 
         if not self._cfg.jarvis.enabled:
-            return {"ok": False, "message": "Jarvis je v config.toml vypnutý."}
+            return {"ok": False, "message": "Jarvis is turned off in config.toml."}
         out = jarvis.send_command(self._cfg.jarvis.url, kind, value)
         self._poller.kick.set()
         return out
@@ -206,11 +206,11 @@ class Api:
         from . import jarvis
 
         if not self._cfg.jarvis.enabled:
-            return {"ok": False, "message": "Jarvis je v config.toml vypnutý."}
+            return {"ok": False, "message": "Jarvis is turned off in config.toml."}
         st = jarvis_status(self._cfg.jarvis.url)
         target = jarvis.power_target(st)
         if target is None:
-            return {"ok": False, "message": "Jarvis neběží." if not st.get("running") else "Jarvis se právě přepíná."}
+            return {"ok": False, "message": "Jarvis is not running." if not st.get("running") else "Jarvis is switching right now."}
         out = jarvis.send_command(self._cfg.jarvis.url, "mode", target)
         self._poller.kick.set()
         return out
@@ -229,7 +229,7 @@ class Api:
 
     def alert_test(self) -> bool:
         """Show a sample notification so the user knows what an alert looks like."""
-        return self._ctl.notify([{"level": "warn", "text": "Zkouška: takhle tě overlay upozorní na problém."}])
+        return self._ctl.notify([{"level": "warn", "text": "Test: this is how the overlay alerts you to a problem."}])
 
     def hide(self) -> None:
         self._ctl.hide()
@@ -326,7 +326,7 @@ class Controller:
             self._shown_mode = self.layout.mode
             if self._shown_mode == "sections" and not self.layout.enabled_ids():
                 # every section switched off: the hotkey would show nothing at all – show the combined panel instead
-                log.info("Žádná sekce není zapnutá – ukazuji spojený panel.")
+                log.info("No section is enabled – showing the merged panel.")
                 self._shown_mode = "panel"
             self.sampler.active.set()
             self.poller.kick.set()
@@ -384,7 +384,7 @@ class Controller:
                 self.layout.save()
             return True
         except Exception:  # noqa: BLE001
-            log.debug("Přizpůsobení velikosti okna selhalo", exc_info=True)
+            log.debug("Fitting the window size failed", exc_info=True)
             return False
 
     def _place(self) -> None:  # pragma: no cover - Windows only
@@ -397,7 +397,7 @@ class Controller:
             if hwnd and screen.place_window(hwnd, x, y, w, h):
                 return
         except Exception:  # noqa: BLE001
-            log.exception("Umístění panelu selhalo")
+            log.exception("Placing the panel failed")
         self.window.move(x, y)  # fallback: pywebview's own move (no resize)
 
     def _remember_position(self) -> None:  # pragma: no cover - Windows only
@@ -408,7 +408,7 @@ class Controller:
                 if placement.save_state((rect[0], rect[1])):
                     self._placed = (rect[0], rect[1])
         except Exception:  # noqa: BLE001
-            log.debug("Uložení polohy selhalo", exc_info=True)
+            log.debug("Saving the position failed", exc_info=True)
 
     def reset_position(self) -> None:  # pragma: no cover - GUI
         """Double click on the top bar: dock to the edge again and forget the saved position."""
@@ -474,7 +474,7 @@ class Controller:
                 if not (hwnd and screen.place_window(hwnd, x, y, w, h)):
                     win.move(x, y)
             except Exception:  # noqa: BLE001
-                log.exception("Umístění sekce %s selhalo", sid)
+                log.exception("Placing section %s failed", sid)
             win.show()
             self._js("window.setLocked && window.setLocked(%s);window.onShow && window.onShow()"
                      % ("true" if self.layout.is_locked(sid) else "false"), win)
@@ -512,7 +512,7 @@ class Controller:
                     if hwnd:
                         screen.set_click_through(hwnd, self._game, self._ct_saved)
                 except Exception:  # noqa: BLE001
-                    log.debug("Propouštění myši pro %s selhalo", title, exc_info=True)
+                    log.debug("Click-through for %s failed", title, exc_info=True)
 
     def _detect_game(self) -> bool:  # pragma: no cover - Windows only
         """Update `_game` from the foreground window; True when it changed. The overlay's own window in the
@@ -524,7 +524,7 @@ class Controller:
         try:
             rect, mon, cls, pid = screen.foreground_info()
         except Exception:  # noqa: BLE001
-            log.debug("Zjištění okna na popředí selhalo", exc_info=True)
+            log.debug("Detecting the foreground window failed", exc_info=True)
             return False
         if pid == os.getpid():
             return False
@@ -532,7 +532,7 @@ class Controller:
         if game == self._game:
             return False
         self._game = game
-        log.info("Hra na popředí – overlay propouští myš" if game else "Hra už není na popředí – overlay je zase klikací")
+        log.info("Game in the foreground – overlay is click-through" if game else "Game no longer in the foreground – overlay is clickable again")
         return True
 
     def _game_watch(self) -> None:  # pragma: no cover - thread
@@ -542,7 +542,7 @@ class Controller:
                 if self.visible and self._detect_game():
                     self._sync_click_through()
             except Exception:  # noqa: BLE001
-                log.debug("Hlídání hry selhalo", exc_info=True)
+                log.debug("Game watching failed", exc_info=True)
 
     def _remember_widgets(self) -> None:  # pragma: no cover - Windows only
         """Save where the user dragged the (unlocked) widgets since they were placed."""
@@ -559,7 +559,7 @@ class Controller:
                     self._wplaced[sid] = now
                     changed = True
             except Exception:  # noqa: BLE001
-                log.debug("Uložení polohy sekce %s selhalo", sid, exc_info=True)
+                log.debug("Saving the position of section %s failed", sid, exc_info=True)
         if changed:
             self.layout.save()
 
@@ -643,7 +643,7 @@ class Controller:
                 try:
                     win.destroy()
                 except Exception:  # noqa: BLE001
-                    log.debug("Okno sekce se nepodařilo zavřít", exc_info=True)
+                    log.debug("Could not close the section window", exc_info=True)
             if self.window is not None:
                 self.window.destroy()  # ends webview.start(); run() then stops the hotkey thread
 
@@ -694,7 +694,7 @@ class Controller:
             self.status_server.start()  # a busy port only logs a warning
         if cfg.sensors.hwinfo and cfg.sensors.hwinfo_task:
             threading.Thread(target=_start_hwinfo, args=(cfg.sensors.hwinfo_task,), name="hwinfo", daemon=True).start()
-        log.info("Overlay připraven – %s ho zobrazí.", hotkey_label(cfg.hotkeys.toggle))
+        log.info("Overlay ready – %s shows it.", hotkey_label(cfg.hotkeys.toggle))
 
         def started() -> None:
             if cfg.window.start_visible or "toggle" in hk.failed:
@@ -725,11 +725,11 @@ def _start_hwinfo(task: str) -> None:  # pragma: no cover - external process
 
     result = hwinfo.ensure_running(task)
     if result == "started":
-        log.info("HWiNFO spuštěno na pozadí (úloha %s).", task)
+        log.info("HWiNFO started in the background (task %s).", task)
     elif result == "no-task":
-        log.info("HWiNFO neběží a úloha %s neexistuje – jednorázově spusť scripts\\setup_hwinfo.ps1.", task)
+        log.info("HWiNFO is not running and task %s does not exist – run scripts\\setup_hwinfo.ps1 once.", task)
     elif result == "failed":
-        log.warning("HWiNFO se nepodařilo spustit (úloha %s).", task)
+        log.warning("Could not start HWiNFO (task %s).", task)
 
 
 def _log_event(ev: dict) -> None:
@@ -757,7 +757,7 @@ def _restore_foreground(hwnd: int) -> None:  # pragma: no cover - Windows only
         if hwnd and user32.IsWindow(hwnd) and user32.GetForegroundWindow() != hwnd:
             user32.SetForegroundWindow(hwnd)
     except Exception:  # noqa: BLE001
-        log.debug("Vrácení fokusu selhalo", exc_info=True)
+        log.debug("Restoring focus failed", exc_info=True)
 
 
 def _bring_to_front(title: str) -> None:  # pragma: no cover - Windows only
@@ -787,7 +787,7 @@ def acquire_single_instance() -> Any:  # pragma: no cover - Windows only
 def run(cfg: Config) -> int:  # pragma: no cover - GUI
     lock = acquire_single_instance()
     if lock is None:
-        log.error("Ultimate Overlay už běží.")
+        log.error("Ultimate Overlay is already running.")
         return 1
     Controller(cfg).run()
     return 0

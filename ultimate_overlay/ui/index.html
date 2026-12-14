@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="cs">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -155,22 +155,22 @@ body.widget #split{display:none}
 </head>
 <body>
 <div id="panel">
-  <header class="pywebview-drag-region" title="Přetáhni myší, dvojklik = zpět ke kraji">
+  <header class="pywebview-drag-region" title="Drag to move, double-click = back to the edge">
     <span class="reactor" aria-hidden="true"><i class="r1"></i><i class="r2"></i><i class="r3"></i></span>
     <span id="wtitle" hidden></span>
     <span id="clock">--:--</span><span id="date"></span>
-    <button id="split" class="hb" title="Každá sekce bude vlastní malé okno, které jde zamknout na místě">Rozdělit na sekce</button>
+    <button id="split" class="hb" title="Each section becomes its own small window that can be locked in place">Split into sections</button>
     <span id="wbtns">
-      <button id="lock" class="hb" title="Zamknout na tomto místě">🔓</button>
-      <button id="merge" class="hb" title="Spojit do panelu">⧉</button>
+      <button id="lock" class="hb" title="Lock in place">🔓</button>
+      <button id="merge" class="hb" title="Merge back into the panel">⧉</button>
     </span>
-    <button id="close" class="hb" title="Skrýt (Esc)">✕</button>
+    <button id="close" class="hb" title="Hide (Esc)">✕</button>
   </header>
   <div id="warn" hidden></div>
   <main>
     <section class="card" id="health" data-sec="health">
-      <h2>Stav hardwaru <span class="right"><button id="htest" title="Ukáže zkušební upozornění">Vyzkoušet upozornění</button></span></h2>
-      <div id="hstate"><span class="hdot" id="hdot"></span><span id="htext">Vše v pořádku</span></div>
+      <h2>Hardware status <span class="right"><button id="htest" title="Shows a test alert">Test alert</button></span></h2>
+      <div id="hstate"><span class="hdot" id="hdot"></span><span id="htext">All OK</span></div>
       <div id="hactive"></div>
       <div id="hnote" class="muted small"></div>
       <div id="hevents" hidden></div>
@@ -183,38 +183,38 @@ body.widget #split{display:none}
         <div><div id="jtext">Jarvis</div><div id="jsub"></div></div>
       </div>
       <div id="jacts">
-        <button id="jpower" title="Zapne Jarvise (plný režim), nebo ho vypne (uvolní GPU)">Zapnout</button>
-        <button id="jmute" title="Ztlumí / zapne mikrofon Jarvise">Ztlumit mikrofon</button>
-        <button id="jopen" title="Spustí okno aplikace Jarvis" hidden>Otevřít Jarvise</button>
+        <button id="jpower" title="Turns Jarvis on (full mode) or off (frees the GPU)">Turn on</button>
+        <button id="jmute" title="Mutes / unmutes the Jarvis microphone">Mute microphone</button>
+        <button id="jopen" title="Starts the Jarvis app window" hidden>Open Jarvis</button>
       </div>
       <div id="jmsg" class="small muted"></div>
     </section>
 
     <section class="card" data-sec="media">
-      <h2>Přehrávání <span class="right muted" id="mapp"></span></h2>
+      <h2>Now playing <span class="right muted" id="mapp"></span></h2>
       <div id="media">
         <div id="thumb">♪</div>
         <div id="mtext">
-          <div id="mtitle">Nic nehraje</div>
-          <div id="martist">Spusť video nebo hudbu a objeví se tady.</div>
+          <div id="mtitle">Nothing playing</div>
+          <div id="martist">Start a video or music and it will show up here.</div>
           <div id="mctl">
-            <button id="prev" title="Předchozí">⏮</button>
-            <button id="play" class="primary" title="Přehrát / pozastavit">⏯</button>
-            <button id="next" title="Další">⏭</button>
+            <button id="prev" title="Previous">⏮</button>
+            <button id="play" class="primary" title="Play / pause">⏯</button>
+            <button id="next" title="Next">⏭</button>
           </div>
         </div>
       </div>
       <div id="mprog" hidden><div class="progress"><i id="mbar"></i></div>
         <div id="mtime"><span id="mpos">0:00</span><span id="mdur">0:00</span></div></div>
       <div id="volrow">
-        <button id="volmute" title="Ztlumit zvuk PC">🔊</button>
+        <button id="volmute" title="Mute PC sound">🔊</button>
         <input id="vol" type="range" min="0" max="100" step="1" value="0">
         <span id="volval">–</span>
       </div>
     </section>
 
     <section class="card" data-sec="sensors">
-      <h2>Procesor <span class="right muted" id="cpufreq"></span></h2>
+      <h2>CPU <span class="right muted" id="cpufreq"></span></h2>
       <div class="big"><b id="cpupct">–</b><span class="muted">%</span>
         <div class="chips"><span class="chip" id="cputemp" title="">– °C</span><span class="chip" id="cpupow" hidden></span></div></div>
       <div id="cores"></div>
@@ -223,36 +223,36 @@ body.widget #split{display:none}
     </section>
 
     <section class="card" data-sec="sensors">
-      <h2>Grafika</h2>
-      <div id="gpus"><div class="muted">Načítám…</div></div>
+      <h2>GPU</h2>
+      <div id="gpus"><div class="muted">Loading…</div></div>
       <canvas class="spark" id="gpuspark"></canvas>
     </section>
 
     <section class="card" data-sec="sensors">
-      <h2>Síť a disk</h2>
+      <h2>Network &amp; disk</h2>
       <div class="split">
-        <div><span class="muted">↓ stahování</span><span id="netdown">–</span></div>
-        <div><span class="muted">↑ odesílání</span><span id="netup">–</span></div>
-        <div><span class="muted">disk čtení</span><span id="diskr">–</span></div>
-        <div><span class="muted">disk zápis</span><span id="diskw">–</span></div>
+        <div><span class="muted">↓ download</span><span id="netdown">–</span></div>
+        <div><span class="muted">↑ upload</span><span id="netup">–</span></div>
+        <div><span class="muted">disk read</span><span id="diskr">–</span></div>
+        <div><span class="muted">disk write</span><span id="diskw">–</span></div>
       </div>
       <div id="temps" class="split" style="margin-top:8px" hidden></div>
     </section>
 
     <section class="card" id="topcard" data-sec="sensors">
-      <h2>Nejvytíženější programy</h2>
+      <h2>Top processes</h2>
       <table id="top"></table>
     </section>
 
     <section class="card" id="layoutcard">
-      <h2>Rozložení</h2>
-      <div class="muted small">Sekce zobrazené v režimu sekcí (tlačítko „Rozdělit na sekce“ nahoře):</div>
+      <h2>Layout</h2>
+      <div class="muted small">Sections shown in section mode (the “Split into sections” button at the top):</div>
       <div id="lchecks"></div>
     </section>
   </main>
   <footer>
-    <button id="quit" title="Ukončit overlay (zkratka pak přestane fungovat)" style="padding:1px 7px;font-size:12px">⏻</button>
-    <span class="right"><kbd id="hk">…</kbd> zobrazit / skrýt · <kbd>Esc</kbd></span>
+    <button id="quit" title="Quit the overlay (the hotkey will stop working)" style="padding:1px 7px;font-size:12px">⏻</button>
+    <span class="right"><kbd id="hk">…</kbd> show / hide · <kbd>Esc</kbd></span>
   </footer>
 </div>
 <script>
@@ -293,8 +293,8 @@ function spark(canvas, data, color) {
 
 function renderMedia(m, vol) {
   var on = !!(m && m.available);
-  $("mtitle").textContent = on ? (m.title || "Bez názvu") : "Nic nehraje";
-  $("martist").textContent = on ? (m.artist || "") : "Spusť video nebo hudbu a objeví se tady.";
+  $("mtitle").textContent = on ? (m.title || "Untitled") : "Nothing playing";
+  $("martist").textContent = on ? (m.artist || "") : "Start a video or music and it will show up here.";
   $("mapp").textContent = on ? m.app : "";
   $("play").textContent = on && m.playing ? "⏸" : "▶";
   $("prev").disabled = !(on && m.can_prev); $("next").disabled = !(on && m.can_next);
@@ -315,12 +315,12 @@ function renderSensors(s) {
   $("cpufreq").textContent = s.cpu.freq_mhz ? (s.cpu.freq_mhz / 1000).toFixed(2) + " GHz" : "";
   var ct = $("cputemp");
   if (s.cpu.temp_c != null) { ct.textContent = Math.round(s.cpu.temp_c) + " °C"; ct.className = tempClass(s.cpu.temp_c); ct.title = ""; }
-  else { ct.textContent = "– °C"; ct.className = "chip"; ct.title = "Teplotu procesoru čtu z HWiNFO. Jednorázové nastavení: scripts\\setup_hwinfo.ps1 (viz README)."; }
+  else { ct.textContent = "– °C"; ct.className = "chip"; ct.title = "CPU temperature is read from HWiNFO. One-time setup: scripts\\setup_hwinfo.ps1 (see the README)."; }
   var cp = $("cpupow"); cp.hidden = s.cpu.power_w == null; if (s.cpu.power_w != null) cp.textContent = s.cpu.power_w + " W";
   var cores = $("cores"), list = s.cpu.cores || [];
   while (cores.children.length < list.length) cores.appendChild(document.createElement("i"));
   while (cores.children.length > list.length) cores.removeChild(cores.lastChild);
-  list.forEach(function (v, i) { cores.children[i].style.height = Math.max(8, v) + "%"; cores.children[i].title = "Vlákno " + (i + 1) + ": " + v + " %"; });
+  list.forEach(function (v, i) { cores.children[i].style.height = Math.max(8, v) + "%"; cores.children[i].title = "Thread " + (i + 1) + ": " + v + " %"; });
   barColor($("rambar"), s.ram.percent);
   $("ramval").textContent = s.ram.used_gb + " / " + s.ram.total_gb + " GB";
   var h = s.history || {};
@@ -332,11 +332,11 @@ function renderSensors(s) {
     gpus.forEach(function () {
       var d = document.createElement("div"); d.className = "gpu";
       d.innerHTML = '<div class="big"><div class="name"></div><div class="chips"><span class="chip t"></span><span class="chip h"></span><span class="chip w"></span><span class="chip f"></span></div></div>' +
-        '<div class="row"><span class="label">Zátěž</span><div class="bar"><i class="u"></i></div><span class="value uv"></span></div>' +
+        '<div class="row"><span class="label">Load</span><div class="bar"><i class="u"></i></div><span class="value uv"></span></div>' +
         '<div class="row"><span class="label">VRAM</span><div class="bar"><i class="m"></i></div><span class="value mv"></span></div>';
       box.appendChild(d);
     });
-    if (!gpus.length) { var e = document.createElement("div"); e.className = "muted"; e.textContent = "Grafická karta nenalezena."; box.appendChild(e); }
+    if (!gpus.length) { var e = document.createElement("div"); e.className = "muted"; e.textContent = "No graphics card found."; box.appendChild(e); }
   }
   gpus.forEach(function (g, i) {
     var d = box.children[i], q = function (c) { return d.querySelector("." + c); };
@@ -352,7 +352,7 @@ function renderSensors(s) {
       hs.className = (top >= 105 ? "chip hot" : top >= 95 ? "chip warn" : "chip") + " h";
     }
     var w = q("w"); w.hidden = g.power_w == null; if (g.power_w != null) w.textContent = g.power_w + " W";
-    var f = q("f"); f.hidden = g.fan_percent == null; if (g.fan_percent != null) f.textContent = "větrák " + g.fan_percent + " %";
+    var f = q("f"); f.hidden = g.fan_percent == null; if (g.fan_percent != null) f.textContent = "fan " + g.fan_percent + " %";
     var pct = g.percent == null ? 0 : g.percent; barColor(q("u"), pct); q("uv").textContent = g.percent == null ? "–" : Math.round(pct) + " %";
     if (g.mem_used_mb != null && g.mem_total_mb) { barColor(q("m"), g.mem_used_mb / g.mem_total_mb * 100); q("mv").textContent = gb(g.mem_used_mb) + " / " + gb(g.mem_total_mb) + " GB"; }
     else { q("m").style.width = "0"; q("mv").textContent = g.mem_used_mb != null ? gb(g.mem_used_mb) + " GB" : "–"; }
@@ -374,21 +374,21 @@ function renderHealth(h) {
   var card = $("health"); card.hidden = false;
   card.classList.remove("warn", "crit");
   if (!h) {
-    $("hdot").className = "hdot"; $("htext").textContent = "Hlídání hardwaru je vypnuté";
-    $("hactive").textContent = ""; $("hnote").textContent = "V config.toml je [alerts] enabled = false."; $("hevents").hidden = true; return;
+    $("hdot").className = "hdot"; $("htext").textContent = "Hardware monitoring is off";
+    $("hactive").textContent = ""; $("hnote").textContent = "config.toml has [alerts] enabled = false."; $("hevents").hidden = true; return;
   }
   if (h.status !== "ok") card.classList.add(h.status);
   $("hdot").className = "hdot" + (h.status === "ok" ? "" : " " + h.status);
   var n = h.active.length;
-  $("htext").textContent = h.status === "ok" ? "Vše v pořádku" : h.status === "crit" ? "Kritický stav" : (n === 1 ? "1 upozornění" : n + " upozornění");
+  $("htext").textContent = h.status === "ok" ? "All OK" : h.status === "crit" ? "Critical" : (n === 1 ? "1 alert" : n + " alerts");
   var box = $("hactive"); box.textContent = "";
   h.active.forEach(function (a) {
     var d = document.createElement("div"), dot = document.createElement("span"), t = document.createElement("span"), w = document.createElement("span");
-    d.className = "hline"; dot.className = "hdot " + a.level; t.className = "t"; t.textContent = a.text; w.className = "w"; w.textContent = "od " + clock(a.since);
+    d.className = "hline"; dot.className = "hdot " + a.level; t.className = "t"; t.textContent = a.text; w.className = "w"; w.textContent = "since " + clock(a.since);
     d.appendChild(dot); d.appendChild(t); d.appendChild(w); box.appendChild(d);
   });
-  var note = h.watched.length ? "Hlídám: " + h.watched.join(", ") + "." : "Čekám na první měření…";
-  if (h.missing.length) note += " Nehlídám: " + h.missing.join(", ") + " (HWiNFO neběží nebo nesdílí hodnoty – viz README).";
+  var note = h.watched.length ? "Watching: " + h.watched.join(", ") + "." : "Waiting for the first measurement…";
+  if (h.missing.length) note += " Not watching: " + h.missing.join(", ") + " (HWiNFO is not running or not sharing values – see the README).";
   $("hnote").textContent = note;
   var ev = $("hevents"); ev.hidden = !h.events.length; ev.textContent = "";
   h.events.slice(0, 3).forEach(function (e) {
@@ -401,18 +401,18 @@ function renderRest(s) {
   $("clock").textContent = s.time || "--:--"; $("date").textContent = s.date || "";
   var j = s.jarvis, box = $("jarvis"); box.hidden = !(cfg && cfg.jarvis);
   if (j) {
-    var names = { full: "Plný režim", game: "Herní režim", off: "Vypnuto" };
+    var names = { full: "Full mode", game: "Game mode", off: "Off" };
     var up = !!j.running, good = up && (j.llm_ok || j.mode === "off");
     $("jdot").className = "dot" + (up ? (good ? " ok" : " warn") : "");
     $("jreactor").className = "reactor sm" + (!up ? " down" : j.mode === "off" ? " off" : good ? "" : " warn");
-    $("jtext").textContent = up ? (j.switching ? "Přepíná…" : (names[j.mode] || "Běží")) : "Jarvis neběží";
-    $("jsub").textContent = !up ? "Nic neodpovídá na 127.0.0.1:8765." : j.switching ? "Čekej, načítá se model." :
-      (j.llm_ok ? "Model připraven" : j.mode === "off" ? "GPU je volná" : "Model se ještě nenačetl") + (j.vision ? " · zrak zapnut" : "");
-    var pw = $("jpower"); pw.textContent = j.mode === "off" ? "Zapnout" : "Vypnout"; pw.className = up && j.mode !== "off" ? "on" : "";
+    $("jtext").textContent = up ? (j.switching ? "Switching…" : (names[j.mode] || "Running")) : "Jarvis is not running";
+    $("jsub").textContent = !up ? "Nothing is answering on 127.0.0.1:8765." : j.switching ? "Wait, the model is loading." :
+      (j.llm_ok ? "Model ready" : j.mode === "off" ? "GPU is free" : "Model not loaded yet") + (j.vision ? " · vision on" : "");
+    var pw = $("jpower"); pw.textContent = j.mode === "off" ? "Turn on" : "Turn off"; pw.className = up && j.mode !== "off" ? "on" : "";
     pw.disabled = !up || !!j.switching;
     jmuted = up ? j.muted : null;
     $("jmute").disabled = !up || typeof j.muted !== "boolean";
-    $("jmute").textContent = j.muted === true ? "Mikrofon ztlumen – zapnout" : "Mikrofon zapnut – ztlumit";
+    $("jmute").textContent = j.muted === true ? "Microphone muted – unmute" : "Microphone on – mute";
     $("jmute").className = j.muted === true ? "on" : "";
     $("jopen").hidden = !(cfg && cfg.jarvis_app) || up;
   }
@@ -427,8 +427,8 @@ async function jcmd(kind, value) {
   var m = $("jmsg");
   try {
     var r = kind === "power" ? await pywebview.api.jarvis_power() : await pywebview.api.jarvis_command(kind, value === undefined ? null : value);
-    m.textContent = r.ok ? "Odesláno." : r.message; m.style.color = r.ok ? "var(--ok)" : "var(--warn)";
-  } catch (e) { m.textContent = "Příkaz se nepodařilo odeslat."; m.style.color = "var(--warn)"; }
+    m.textContent = r.ok ? "Sent." : r.message; m.style.color = r.ok ? "var(--ok)" : "var(--warn)";
+  } catch (e) { m.textContent = "Could not send the command."; m.style.color = "var(--warn)"; }
   setTimeout(function () { m.textContent = ""; }, 4000);
   setTimeout(tick, 600);
 }
@@ -463,9 +463,9 @@ function setLocked(b) {
   var h = document.querySelector("header");
   h.classList.toggle("pywebview-drag-region", !locked);  // a locked widget has no drag region: it cannot be moved
   h.classList.toggle("locked", locked);
-  h.title = locked ? "Zamčeno na místě" : "Přetáhni myší";
+  h.title = locked ? "Locked in place" : "Drag to move";
   $("lock").textContent = locked ? "🔒" : "🔓";
-  $("lock").title = locked ? "Odemknout (půjde přesunout)" : "Zamknout na tomto místě";
+  $("lock").title = locked ? "Unlock (it can be moved)" : "Lock in place";
 }
 window.setLocked = setLocked;
 function renderLayout(info) {
@@ -481,7 +481,7 @@ async function start() {
   // a widget window learns its section from its own API (a "?section=" in a file:// URL is not found by WebView2)
   if (!SECTION && pywebview.api.my_section) { try { SECTION = (await pywebview.api.my_section()) || null; } catch (e) { SECTION = null; } }
   cfg = await pywebview.api.init(SECTION);
-  if (cfg.error) { document.body.className = ""; document.body.textContent = "Neznámá sekce."; document.body.style.color = "#FFB547"; return; }
+  if (cfg.error) { document.body.className = ""; document.body.textContent = "Unknown section."; document.body.style.color = "#FFB547"; return; }
   if (SECTION) {
     document.body.classList.add("widget");
     document.querySelectorAll('main>section[data-sec="' + SECTION + '"]').forEach(function (e) { e.classList.add("sec-match"); });
@@ -492,12 +492,12 @@ async function start() {
       $("clock").hidden = true; $("date").hidden = true; document.querySelector(".reactor").hidden = true;
     }
     setLocked(me ? me.locked : false);
-    $("close").title = "Zavřít tento widget";
+    $("close").title = "Close this widget";
   } else {
     document.body.classList.add("panelmode"); renderLayout(cfg.layout);
   }
   $("hk").textContent = cfg.hotkey;
-  if (cfg.hotkeys_failed.length) { $("warn").hidden = false; $("warn").textContent = "Zkratku " + cfg.hotkey + " používá jiná aplikace – změň ji v config.toml ([hotkeys] toggle)."; }
+  if (cfg.hotkeys_failed.length) { $("warn").hidden = false; $("warn").textContent = "The hotkey " + cfg.hotkey + " is used by another application – change it in config.toml ([hotkeys] toggle)."; }
   $("htest").hidden = !cfg.banner;
   tick(); timer = setInterval(tick, Math.max(500, cfg.interval_ms));
 }
@@ -510,7 +510,7 @@ $("merge").onclick = function () { pywebview.api.layout_mode("panel"); };
 $("jpower").onclick = function () { jcmd("power"); };
 var jmuted = null;
 $("jmute").onclick = function () { if (typeof jmuted === "boolean") jcmd("mute", !jmuted); };
-$("jopen").onclick = async function () { var r = await pywebview.api.jarvis_open(); var m = $("jmsg"); m.textContent = r.ok ? "Spouštím…" : r.message; m.style.color = r.ok ? "var(--ok)" : "var(--warn)"; setTimeout(function () { m.textContent = ""; }, 4000); };
+$("jopen").onclick = async function () { var r = await pywebview.api.jarvis_open(); var m = $("jmsg"); m.textContent = r.ok ? "Starting…" : r.message; m.style.color = r.ok ? "var(--ok)" : "var(--warn)"; setTimeout(function () { m.textContent = ""; }, 4000); };
 // The header is a pywebview drag region; the close button must not start a drag, a double click docks the panel again.
 ["close", "lock", "split", "merge"].forEach(function (id) { $(id).addEventListener("mousedown", function (e) { e.stopPropagation(); }); });
 document.querySelector("header").addEventListener("dblclick", function (e) {
@@ -520,7 +520,7 @@ function hide() { shown = false; document.body.classList.add("paused"); pywebvie
 // ✕ in a widget closes only that widget until the next showing (the layout is untouched; the last one closed hides the
 // whole overlay); in the single panel it hides the overlay. Esc / the hotkey hide everything.
 $("close").onclick = function () { if (SECTION) { shown = false; document.body.classList.add("paused"); pywebview.api.close_section(); } else hide(); };
-$("quit").onclick = function () { if (this.dataset.sure) { pywebview.api.quit(); return; } this.dataset.sure = "1"; this.textContent = "Opravdu ukončit?"; var b = this; setTimeout(function () { b.dataset.sure = ""; b.textContent = "⏻"; }, 3000); };
+$("quit").onclick = function () { if (this.dataset.sure) { pywebview.api.quit(); return; } this.dataset.sure = "1"; this.textContent = "Really quit?"; var b = this; setTimeout(function () { b.dataset.sure = ""; b.textContent = "⏻"; }, 3000); };
 document.addEventListener("keydown", function (e) { if (e.key === "Escape") hide(); if (e.key === " " && e.target.tagName !== "INPUT" && e.target.tagName !== "BUTTON") { e.preventDefault(); $("play").click(); } });
 ["prev", "play", "next"].forEach(function (id) { $(id).onclick = async function () { await pywebview.api.media(id === "play" ? "play_pause" : id); setTimeout(tick, 250); }; });
 $("vol").oninput = function () { volBusy = Date.now() + 1500; $("volval").textContent = this.value + " %"; pywebview.api.volume(Number(this.value)); };

@@ -44,7 +44,7 @@ def save_state(pos: tuple[int, int] | None, path: Path | str = STATE_FILE) -> bo
         os.replace(tmp, p)
         return True
     except OSError:
-        log.warning("Polohu panelu se nepodařilo uložit (%s)", p, exc_info=True)
+        log.warning("Could not save the panel position (%s)", p, exc_info=True)
         return False
 
 
