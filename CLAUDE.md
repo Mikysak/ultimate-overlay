@@ -55,6 +55,19 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   (`setLocked` v JS); polohu/velikost nezamčených bere `_remember_widgets` z `GetWindowRect` při skrytí, zamčení a konci.
   Polohy se při každém zobrazení přitahují na `screen.monitor_work_areas()`. Jeden `StatePoller`; `Api.snapshot` sdílí
   výsledek mezi okny 300 ms. Hlavní okno panelu se vytváří vždy (je „master“ pywebview).
+- `counter.py` – herní mini počítadlo (FPS, teploty, zátěž GPU): vlastní okno `?section=counter` (není sekce rozložení – bez
+  zámku a slotu; v `layout.PAGE_SECTIONS`), nebere fokus a propouští kliknutí; velikost okna z obsahu = `strip_size`.
+  Zkratka Ctrl+Shift+F (`[counter] hotkey`, nesmí kolidovat s panelem); volby z overlaye (zapnuto, roh, položky, štítek techniky)
+  jsou v `data/layout.json` a mají přednost před `[counter]` (`counter.effective`). Při viditelném počítadle běží lehký vzorek každé 2 s.
+- `fps.py` – FPS z **PresentMon 2.6.1** (konzole; `scripts/get_presentmon.py` ji stáhne s kontrolou SHA-256 do git-ignorované
+  `tools/presentmon/`), jen pro hru v popředí; podproces v Job Objectu, jedna ETW relace `UltimateOverlayFps`
+  (`--stop_existing_session`, `--track_pc_latency`). Výstup je CSV v **UTF-16** i přes rouru (čti inkrementálním dekodérem, řádky
+  parsuj modulem `csv`, sloupce podle názvu). Vrstvy generování snímků: `FrameType` (XeSS-FG, AFMF, budoucí FSR-FG), DLSS FG přes PC Latency
+  (`MsBetweenSimulationStart`), Lossless Scaling přes `--process_name <hra> --process_name LosslessScaling.exe` (PID filtr by
+  jména umlčel); skládání vrstev a „real“ vs. zobrazené FPS = `fps.combine`. NVIDIA Smooth Motion a FSR 3.0 v enginu nejdou
+  zjistit. DLSS FG a řetěz vrstev nejsou ověřeny naostro.
+  **Past:** ETW relace přežije zabitý PresentMon. Ruční sonda musí mít vlastní `--session_name` a po ní `logman stop <jméno> -ets`;
+  `UltimateOverlayFps` nikdy nezastavuj ručně (zbylé relace už jednou zablokovaly živé FPS).
 - `ui/index.html` – celé UI v jednom souboru, bez CDN. Každou sekundu volá `api.snapshot()` (vrací jen připravená data,
   nic neměří). Data vkládej přes `textContent`, ne `innerHTML` (názvy skladeb jsou cizí text).
 - `media.py` – SMTC přes `winrt` (vlastní asyncio smyčka ve vlákně), hlasitost přes `pycaw` (COM: `CoInitialize`
@@ -82,6 +95,12 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   např. `id` čidel, důvody omezení výkonu `temp_hw` …). Jazyk: `[ui] language` ← volba v overlayi (`data/layout.json`, `Layout.language`).
   Načítá se jen soubor aktivního jazyka, `en.json` až při prvním chybějícím klíči.
 
+## UI a testy
+- `tests/ui_render_check.js` + `tests/test_ui_render.py`: `index.html` se vykreslí v Node proti falešnému DOM (node z env `NODE`, PATH
+  nebo `F:\DevTools\node-v26.14.0-win-x64\node.exe`; bez něj se test přeskočí). Chyby skriptu stránky jdou do logu přes `Api.js_error`;
+  každá karta se vykresluje ve vlastním `try/catch`, aby pád jedné nevyprázdnil UI. **Lokální JS proměnnou nikdy nepojmenuj `t`** –
+  zastíní překladovou funkci `t()` a UI zůstane prázdné (stalo se).
+
 ## Pasti pywebview / Win32 (zjištěno naostro)
 - Průhledné okno pywebview samo zavolá `Show()` + `Activate()`, když začne načítat stránku – bez ohledu na
   `hidden=True`. Proto se panel vytváří mimo obrazovku (`OFFSCREEN`), po načtení se skryje a fokus se vrátí
@@ -101,3 +120,7 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   vypnout v `[alerts]`. Výchozí limity nesmí hlásit běžný provoz tohoto PC (RAM bývá kolem 90 %, VRAM kolem 93 %).
 - Okno testuj naostro krátce; uživatel na PC hraje.
 - Na stejném PC běží hlasový agent Jarvis (`F:\Projekt OneForEverything`, port 8765); overlay čte jen jeho `/api/status`.
+- **Vydání** (repo je veřejné): verze v `ultimate_overlay/__init__.py` + `CHANGELOG.md`, README „What's new“ se snímky v `docs/images/`.
+  Snímky jen z oken overlaye (PrintWindow), nikdy zbytek obrazovky; žádná osobní data (názvy skladeb a náhledy médií nahraď).
+- **Živý test:** overlay běží z této složky přes úlohu plánovače `\Jarvis\Ultimate Overlay`. Restart = ukončit procesy `pythonw`,
+  jejichž příkazový řádek obsahuje `ultimate_overlay`, a spustit tu úlohu. Rozložení, jazyk a volby počítadla jsou v `data/layout.json`.
