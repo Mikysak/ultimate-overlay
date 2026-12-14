@@ -202,6 +202,15 @@ def click_through_style(ex: int) -> tuple[int, bool]:
     return toolwindow_style(new), bool(ex & WS_EX_LAYERED)
 
 
+def counter_style(ex: int, click_through: bool) -> tuple[int, bool]:
+    """Extended style of the mini counter: never activated, no taskbar button, layered; mouse-transparent only while
+    `click_through` (a game is in front). (new style, window was already layered)."""
+    ex = int(ex) & 0xFFFFFFFF
+    new = ex | WS_EX_LAYERED | WS_EX_NOACTIVATE
+    new = new | WS_EX_TRANSPARENT if click_through else new & ~WS_EX_TRANSPARENT
+    return toolwindow_style(new), bool(ex & WS_EX_LAYERED)
+
+
 def restore_style(original: int) -> int:
     """The remembered style, still without a taskbar button."""
     return toolwindow_style(int(original) & 0xFFFFFFFF)
@@ -276,4 +285,29 @@ def set_click_through(hwnd: int, on: bool, remembered: dict[int, int]) -> bool: 
         return True
     if hwnd in remembered:
         put(restore_style(remembered.pop(hwnd)))
+    return True
+
+
+def set_counter_style(hwnd: int, click_through: bool) -> bool:  # pragma: no cover - Windows only
+    """Apply `counter_style` to the counter window: it never takes the focus (so it can be dragged over the desktop
+    without stealing it) and lets the mouse through only while `click_through`."""
+    if not hwnd:
+        return False
+    import ctypes
+
+    u = _u32()
+    u.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    u.GetWindowLongW.restype = ctypes.c_long
+    u.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+    u.SetWindowLongW.restype = ctypes.c_long
+    u.SetLayeredWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_ubyte, ctypes.c_uint32]
+    h = ctypes.c_void_p(hwnd)
+    current = u.GetWindowLongW(h, -20) & 0xFFFFFFFF
+    new, was_layered = counter_style(current, click_through)
+    if new != current:
+        u.SetWindowLongW(h, -20, ctypes.c_long(new - (1 << 32) if new >= 1 << 31 else new).value)
+        # SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED: apply the new style
+        u.SetWindowPos(h, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
+    if not was_layered:
+        u.SetLayeredWindowAttributes(h, 0, 255, 0x2)  # LWA_ALPHA
     return True

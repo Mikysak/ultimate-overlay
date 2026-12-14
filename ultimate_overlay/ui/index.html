@@ -154,11 +154,23 @@ body.wcounter .card{background:none;border:0;padding:0;margin:0}
 body.wcounter #panel{box-shadow:none;background:transparent;border:0}
 body.wcounter,body.wcounter html{background:var(--panel)}
 body.wcounter #cstrip{min-height:100vh;box-sizing:border-box}
+body.wcounter #countercard{position:relative}
+#cstrip.pywebview-drag-region{cursor:move}
+/* lock control of the counter strip: only while the mouse is over it (never in a game: the window is click-through) */
+#cslock{display:none}
+body.wcounter #cslock{position:absolute;top:2px;right:3px;padding:0 3px;font-size:10px;line-height:14px;background:var(--panel);border:1px solid var(--line);border-radius:5px;color:var(--muted);cursor:pointer}
+body.wcounter:not(:hover) #cslock{display:none}
+body.wcounter:hover #cslock{display:block}
 #cstrip{display:flex;align-items:stretch;white-space:nowrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 0 0 1px #38E1FF14 inset,0 0 14px var(--glow);padding:5px 4px}
-.ci{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:0 11px}
+.ci{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:0 11px;box-sizing:border-box;flex:none;overflow:hidden}
 .ci+.ci{border-left:1px solid var(--line)}
 .ci .cl{font:600 9px/1 var(--head);letter-spacing:1.3px;text-transform:uppercase;color:var(--accent)}
-.ci .cv{font:700 16px/1 var(--mono);color:var(--text)}
+.ci .cl{white-space:nowrap}
+.ci .cv{font:700 16px/1 var(--mono);color:var(--text);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.ci .cr{display:flex;align-items:baseline;white-space:nowrap}
+.ci .cr .cv{width:40px;flex:none}
+.ci .cs{font:600 10px/1 var(--mono);color:var(--muted);margin-left:6px;font-variant-numeric:tabular-nums}
+.ci .cv.wrap{font:600 9px/1.15 var(--mono);white-space:normal;text-align:left;max-height:21px;overflow:hidden}
 .ci:first-child .cv{color:var(--accent);text-shadow:0 0 8px var(--glow)}
 .ci.warn .cv{color:var(--warn)}.ci.hot .cv{color:var(--hot)}
 #ctrset .row{display:flex;align-items:center;gap:8px;margin:6px 0}
@@ -275,12 +287,14 @@ body.wcounter #cstrip{min-height:100vh;box-sizing:border-box}
         <label class="chk"><input type="checkbox" id="ctrtech"><span data-i18n="ui.counter.tech" data-i18n-title="ui.counter.tech.title" title="Adds the technology to the FPS label, e.g. FPS · DLSS FG + LSFG">Show the frame generation technology</span></label>
         <div class="muted small" data-i18n="ui.counter.items">Items on the counter:</div>
         <div id="ctritems"></div>
+        <div class="row"><button id="ctrreset" data-i18n="ui.counter.reset" data-i18n-title="ui.counter.reset.title" title="Put the counter back into the chosen corner">Reset position</button></div>
         <div class="muted small" id="ctrhk"></div>
       </div>
     </section>
 
     <section class="card" id="countercard" data-sec="counter">
       <div id="cstrip"></div>
+      <button id="cslock" class="hb" data-i18n-title="ui.lock.title" title="Lock in place">🔓</button>
     </section>
 
     <section class="card" id="layoutcard">
@@ -504,8 +518,14 @@ function renderCounter(c) {
   var box = $("cstrip"); box.textContent = "";
   (c.items || []).forEach(function (it) {
     var d = document.createElement("span"); d.className = "ci" + (it.warn ? " warn" : "");
+    if (it.w > 0) d.style.width = it.w + "px";  // fixed cell width (reserved for the worst case): nothing shifts or resizes
     if (it.label) { var l = document.createElement("span"); l.className = "cl"; l.textContent = it.label; d.appendChild(l); }
-    var v = document.createElement("span"); v.className = "cv"; v.textContent = it.value; d.appendChild(v);
+    var v = document.createElement("span"); v.className = "cv" + (it.wrap ? " wrap" : ""); v.textContent = it.value;
+    if (it.id === "fps" && !it.wrap) {  // [displayed FPS][small "real 71"]: the second part always has its own room
+      var r = document.createElement("span"); r.className = "cr"; r.appendChild(v);
+      var sb = document.createElement("span"); sb.className = "cs"; sb.textContent = it.sub ? it.sub_label + " " + it.sub : "";
+      r.appendChild(sb); d.appendChild(r);
+    } else d.appendChild(v);
     box.appendChild(d);
   });
   document.body.style.opacity = c.opacity > 0 ? c.opacity : 1;
@@ -528,6 +548,7 @@ function renderCounterSettings(c) {
     i.onchange = function () { counterSave({ items: checkedItems() }); };
     i.dataset.id = id; l.appendChild(i); l.appendChild(x); box.appendChild(l);
   });
+  $("ctrreset").disabled = !c.moved;
   $("ctrhk").textContent = c.hotkey ? t("ui.counter.hotkey", { hotkey: hotkeyLabel(c.hotkey) }) : "";
 }
 function hotkeyLabel(spec) { return String(spec).split("+").map(function (p) { p = p.trim(); return p.length === 1 ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1); }).join("+"); }
@@ -585,7 +606,8 @@ function scheduleFit() { if (!fitTimer && shown && SECTION !== "counter") fitTim
 async function doFit() {
   fitTimer = null; if (!shown) return;
   var dpr = window.devicePixelRatio || 1, px = Math.ceil(contentHeight() * dpr);
-  if (!(px > 0) || Math.abs(px - fitLast) <= Math.ceil(3 * dpr)) return;
+  // grow at once, shrink only for a real change (> 24 px): a wrapping chip or a short-lived line must not make the window breathe
+  if (!(px > 0) || (px > fitLast ? px - fitLast <= Math.ceil(3 * dpr) : fitLast - px <= Math.ceil(24 * dpr))) return;
   fitLast = px;
   try { await pywebview.api.fit(px); } catch (e) { fitLast = 0; }
 }
@@ -593,6 +615,13 @@ window.addEventListener("resize", function () { scheduleFit(); });
 
 function setLocked(b) {
   locked = !!b;
+  if (SECTION === "counter") {  // no header: the strip itself is the drag handle, the lock shows on hover
+    $("cstrip").classList.toggle("pywebview-drag-region", !locked);
+    $("cstrip").title = t(locked ? "ui.locked.title" : "ui.drag.title");
+    $("cslock").textContent = locked ? "🔒" : "🔓";
+    $("cslock").title = t(locked ? "ui.unlock.title" : "ui.lock.title");
+    return;
+  }
   var h = document.querySelector("header");
   h.classList.toggle("pywebview-drag-region", !locked);  // a locked widget has no drag region: it cannot be moved
   h.classList.toggle("locked", locked);
@@ -626,7 +655,7 @@ async function start() {
       $("wtitle").hidden = false; $("wtitle").textContent = me ? me.title : SECTION;
       $("clock").hidden = true; $("date").hidden = true; document.querySelector(".reactor").hidden = true;
     }
-    setLocked(me ? me.locked : false);
+    setLocked(SECTION === "counter" ? !!(cfg.counter && cfg.counter.locked) : me ? me.locked : false);
     $("close").title = t("ui.close_widget.title");
   } else {
     document.body.classList.add("panelmode"); renderLayout(cfg.layout); renderCounterSettings(cfg.counter);
@@ -668,7 +697,9 @@ var jmuted = null;
 $("jmute").onclick = function () { if (typeof jmuted === "boolean") jcmd("mute", !jmuted); };
 $("jopen").onclick = async function () { var r = await pywebview.api.jarvis_open(); var m = $("jmsg"); m.textContent = r.ok ? t("ui.jarvis.starting") : r.message; m.style.color = r.ok ? "var(--ok)" : "var(--warn)"; setTimeout(function () { m.textContent = ""; }, 4000); };
 // The header is a pywebview drag region; the close button must not start a drag, a double click docks the panel again.
-["close", "lock", "split", "merge", "settings"].forEach(function (id) { $(id).addEventListener("mousedown", function (e) { e.stopPropagation(); }); });
+$("cslock").onclick = async function () { var r = await pywebview.api.counter_lock(!locked); if (r && r.ok) setLocked(r.locked); };
+$("ctrreset").onclick = async function () { var r = await pywebview.api.counter_reset(); if (r && r.counter) { cfg.counter = r.counter; renderCounterSettings(r.counter); } };
+["close", "lock", "cslock", "split", "merge", "settings"].forEach(function (id) { $(id).addEventListener("mousedown", function (e) { e.stopPropagation(); }); });
 document.querySelector("header").addEventListener("dblclick", function (e) {
   if (!SECTION && !e.target.closest("button")) pywebview.api.reset_position();
 });

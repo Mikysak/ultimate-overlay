@@ -2,10 +2,16 @@
 
 ## 0.2.0
 
-- New: always-visible in-game mini counter (FPS, CPU / GPU temperature, GPU load, optional 1 % low and clock) in its
-  own click-through, never-focused window; **Ctrl+Shift+F** toggles it, the Settings card sets corner and items.
+- New: in-game mini counter (FPS, CPU / GPU temperature, GPU load, optional 1 % low and clock) in its own never-focused
+  window, click-through while a full-screen game is in front. It is shown and hidden with the overlay by the main hotkey
+  (only when enabled in Settings), can be dragged and locked like a section window (position and lock saved in
+  `data/layout.json`, snapped to connected monitors; "Reset position" in Settings), and keeps its monitor instead of
+  following the focus. **Ctrl+Shift+F** stays as an optional on / off switch for the counter alone.
+- The counter layout is stable: fixed cell widths reserved for the worst case, tabular digits, real FPS in its own small
+  slot, window size derived from the enabled items only (never from the current values).
+- Section widgets: a window shrinks only for a real change (more than 24 px); small content flicker no longer resizes it.
 - New: FPS from PresentMon 2.6.1 for the foreground game only; with frame generation it shows displayed and real FPS
-  (`FPS 142 · real 71`). `scripts/get_presentmon.py` downloads the pinned release and verifies size and SHA-256.
+  (`142` with a small `real 71`). `scripts/get_presentmon.py` downloads the pinned release and verifies size and SHA-256.
 - New (experimental): NVIDIA DLSS Frame Generation / Multi Frame Generation is detected through Reflex / PC Latency
   markers (`--track_pc_latency`, `MsBetweenSimulationStart`); not yet verified on a DLSS FG game. Games without
   PC Latency data behave as before.

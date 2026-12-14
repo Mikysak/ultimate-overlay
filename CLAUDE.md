@@ -57,7 +57,13 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   výsledek mezi okny 300 ms. Hlavní okno panelu se vytváří vždy (je „master“ pywebview).
 - `counter.py` – herní mini počítadlo (FPS, teploty, zátěž GPU): vlastní okno `?section=counter` (není sekce rozložení – bez
   zámku a slotu; v `layout.PAGE_SECTIONS`), nebere fokus a propouští kliknutí; velikost okna z obsahu = `strip_size`.
-  Zkratka Ctrl+Shift+F (`[counter] hotkey`, nesmí kolidovat s panelem); volby z overlaye (zapnuto, roh, položky, štítek techniky)
+  Počítadlo je součást overlaye: hlavní zkratka ho zobrazí / skryje s ostatními okny (`set_overlay_visible`; zobrazené jen když je `enabled`);
+  Ctrl+Shift+F (`[counter] hotkey`, nesmí kolidovat s panelem) je extra přepínač `enabled` (zobrazené → vypne, skryté → zapne a ukáže).
+  Přetahuje se za pruh (`pywebview-drag-region` na `#cstrip`, zámek při najetí), poloha x/y + `locked` v `data/layout.json`
+  (`counter.note_rect` ji uloží při tiku, `counter_rect` přichytí na monitor), „Reset position“ / nový roh ji maže; okno má vždy
+  `WS_EX_NOACTIVATE`, `WS_EX_TRANSPARENT` jen při hře v popředí (`screen.set_counter_style`). Roh se počítá z monitoru posledně
+  viděné hry (`pick_area`), ne z popředního okna. Buňky mají pevné šířky (`item_width`, `strip_size` jen z položek + jazyka + show_tech).
+  Volby z overlaye (zapnuto, roh, položky, štítek techniky)
   jsou v `data/layout.json` a mají přednost před `[counter]` (`counter.effective`). Při viditelném počítadle běží lehký vzorek každé 2 s.
 - `fps.py` – FPS z **PresentMon 2.6.1** (konzole; `scripts/get_presentmon.py` ji stáhne s kontrolou SHA-256 do git-ignorované
   `tools/presentmon/`), jen pro hru v popředí; podproces v Job Objectu, jedna ETW relace `UltimateOverlayFps`

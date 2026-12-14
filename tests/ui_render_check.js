@@ -105,6 +105,8 @@ async function runCase(c) {
     counter: async () => JSON.parse(JSON.stringify(c.counter)),
     counter_info: async () => JSON.parse(JSON.stringify(c.init.counter)),
     counter_set: async () => ({ ok: true, counter: JSON.parse(JSON.stringify(c.init.counter)) }),
+    counter_lock: async v => ({ ok: true, locked: v }),
+    counter_reset: async () => ({ ok: true, counter: JSON.parse(JSON.stringify(c.init.counter)) }),
     js_error: msg => { errors.push("js_error: " + msg); return true; },
     media: async () => true, volume: async () => ({}), mute: async () => ({}), hide() {}, quit() {},
   };
@@ -150,18 +152,42 @@ async function runCase(c) {
       if ($("cstrip").children.length !== c.counter.items.length || !c.counter.items.length) problems.push(label + ": counter items " + $("cstrip").children.length);
       if (!txt.includes("FPS") || !txt.includes("142") || !txt.includes(c.counter.items.find(i => i.id === "fps").value)) problems.push(label + ": counter fps text = " + txt);
       if (!txt.includes("14:32")) problems.push(label + ": counter clock missing");
+      // fixed cell widths from the backend (reserved for the worst case): applied to every cell, identical on every render
+      const cells = $("cstrip").children, ws = cells.map(e => e.style.width).join(",");
+      if (cells.some((e, i) => e.style.width !== c.counter.items[i].w + "px" || !(c.counter.items[i].w > 0))) problems.push(label + ": counter cell widths = " + ws);
+      if (label !== "initial" && !label.startsWith("after") && ws !== c.firstWidths) problems.push(label + ": counter cell widths changed " + c.firstWidths + " -> " + ws);
+      if (label === "initial") c.firstWidths = ws;
+      const fpsCell = cells.find(e => e.textContent.includes("FPS"));
+      if (!fpsCell || !fpsCell.textContent.includes("real") && !fpsCell.textContent.includes("re\u00e1ln\u00e9")) problems.push(label + ": counter real-FPS sub-slot missing");
       if (!txt.includes("FPS \u00b7 DLSS FG + LSFG")) problems.push(label + ": counter tech tag = " + txt);
       if (!root.classList.contains("wcounter") && !byId.panel) problems.push(label + ": counter markup");
+      // the strip itself is the drag handle while unlocked; the lock control (shown on hover) says what it does, in the active language
+      const strings = label.startsWith("after") ? c.other_i18n.strings : c.init.strings;
+      const lk = c.init.counter.locked === true;
+      if ($("cstrip").classList.contains("pywebview-drag-region") === lk) problems.push(label + ": counter drag region vs lock state");
+      if ($("cslock").title !== strings[lk ? "ui.unlock.title" : "ui.lock.title"]) problems.push(label + ": counter lock title = " + $("cslock").title);
+      if ($("cslock").textContent !== (lk ? "\u{1F512}" : "\u{1F513}")) problems.push(label + ": counter lock icon");
+      if ($("cstrip").title !== strings[lk ? "ui.locked.title" : "ui.drag.title"]) problems.push(label + ": counter strip title = " + $("cstrip").title);
     }
     if (!sec) {
       if ($("ctrcorner").children.length !== 4 || $("ctritems").children.length !== 6) problems.push(label + ": counter settings " + $("ctrcorner").children.length + "/" + $("ctritems").children.length);
       if ($("ctrtech").checked !== (c.init.counter.show_tech !== false)) problems.push(label + ": counter tech checkbox");
       if ($("ctron").checked !== c.init.counter.enabled) problems.push(label + ": counter checkbox");
+      if ($("ctrreset").disabled !== !c.init.counter.moved) problems.push(label + ": reset position button state");
+      if (!$("ctrreset").textContent) problems.push(label + ": reset position button text");
     }
     if (!sec && !$("lchecks").children.length) problems.push(label + ": layout checkboxes missing");
     if (docEl.lang !== (label.startsWith("after") ? c.other_i18n.lang : c.init.lang)) problems.push(label + ": html lang = " + docEl.lang);
   };
   check("initial");
+  if (c.section === "counter") {  // locking from the lock control: no drag region any more, "unlock" offered
+    await byId.cslock.onclick(); await flush();
+    const st = c.init.strings;
+    if (byId.cstrip.classList.contains("pywebview-drag-region") !== (c.init.counter.locked === true))
+      errors.push("counter: lock click did not flip the drag region");
+    if (byId.cslock.title !== st[c.init.counter.locked ? "ui.lock.title" : "ui.unlock.title"]) errors.push("counter: lock title after click = " + byId.cslock.title);
+    await byId.cslock.onclick(); await flush();
+  }
   // re-render a few more ticks, then switch the language the way the backend does (window.applyLang)
   for (let i = 0; i < 2; i++) { await ctx.tick(); await flush(); }
   check("ticks");

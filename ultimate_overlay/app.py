@@ -193,6 +193,15 @@ class Api:
         ok = self._ctl.counter_apply(enabled, corner, items, show_tech)
         return {"ok": ok, "counter": self._ctl.counter_info()}
 
+    def counter_lock(self, locked: Any) -> dict:
+        """The lock control on the counter strip: locked = it stays where it is, unlocked = drag the strip."""
+        ok = self._ctl.counter.set_locked(locked) if isinstance(locked, bool) else False
+        return {"ok": ok, "locked": locked if ok else None}
+
+    def counter_reset(self) -> dict:
+        """Settings -> "Reset position": back to the chosen corner of the game's monitor."""
+        return {"ok": self._ctl.counter.reset_position(), "counter": self._ctl.counter_info()}
+
     def layout_mode(self, mode: Any) -> dict:
         """Switch between the combined panel and the section widgets (saved)."""
         ok = valid_mode(mode) is not None and self._ctl.switch_mode(str(mode))
@@ -319,6 +328,7 @@ class Controller:
         self._last_lock = threading.Lock()
         self._last_sample: dict | None = None  # newest sample of any kind (full or light), for the status server and the counter
         self.counter = CounterManager(cfg, self.layout, self._newest_sample, self.sampler)
+        self.counter.set_overlay_visible(False)  # the overlay starts hidden; the counter shows with it
         self.status_server: Any = None
         self.media = MediaController()
         self.poller = StatePoller(cfg, self.media, self.sampler.active)
@@ -340,8 +350,8 @@ class Controller:
         return self.counter.apply_settings(enabled, corner, items, show_tech)
 
     def toggle_counter(self) -> None:  # pragma: no cover - GUI
-        """The counter hotkey: independent of the overlay (works while it is hidden)."""
-        if not self.counter.is_on():
+        """The counter hotkey: switches the counter on / off, independent of the overlay (works while it is hidden)."""
+        if not self.counter.visible():
             self._ensure_counter_window()
         self.counter.toggle()
 
@@ -411,6 +421,7 @@ class Controller:
     def show(self) -> None:  # pragma: no cover - GUI
         with self._mode_lock:
             self.visible = True
+            self.counter.set_overlay_visible(True)  # the main hotkey shows the counter too (if it is enabled)
             self._closed.clear()  # a new showing brings every enabled widget back
             self._detect_game()
             self._shown_mode = self.layout.mode
@@ -708,6 +719,7 @@ class Controller:
         with self._mode_lock:
             was_visible, mode = self.visible, self._shown_mode or self.layout.mode
             self.visible = False
+            self.counter.set_overlay_visible(False)  # ... and hides it with everything else
             self.sampler.active.clear()  # nothing is sampled while hidden: zero cost during a game
             if mode == "sections":
                 if was_visible:
@@ -801,7 +813,8 @@ class Controller:
             win.hide()  # pywebview showed (and activated) it while its page loaded
             _restore_foreground(previous)
             self.counter.start()
-            self.counter.set_enabled(True, save=False)
+            self.counter.set_enabled(True, save=False, reveal=False)
+            self.counter.set_overlay_visible(self.visible)  # waits for the first showing unless the overlay is up
 
         def started() -> None:
             if cfg.window.start_visible or "toggle" in hk.failed:

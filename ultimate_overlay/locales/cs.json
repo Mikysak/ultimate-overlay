@@ -169,5 +169,7 @@
  "ui.counter.tech": "Ukázat technologii generování snímků",
  "ui.counter.tech.title": "Přidá technologii k popisku FPS, např. FPS · DLSS FG + LSFG",
  "ui.counter.items": "Položky na počítadle:",
- "ui.counter.hotkey": "{hotkey} zobrazí / skryje počítadlo"
+ "ui.counter.hotkey": "{hotkey} počítadlo zapne / vypne · hlavní zkratka ho zobrazí / skryje spolu s overlayem (je-li tady zapnuté) · přetáhneš ho myší, zámek se ukáže po najetí",
+ "ui.counter.reset": "Obnovit polohu",
+ "ui.counter.reset.title": "Vrátí počítadlo do zvoleného rohu monitoru, na kterém běží hra"
 }

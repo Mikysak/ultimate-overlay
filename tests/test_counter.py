@@ -83,7 +83,12 @@ def test_fps_item_variants():
     plain = FpsState("ok", FpsReading(142.4, None, 100.0, False))
     assert texts(["fps"], plain)["fps"] == ("FPS", "142")
     fg = FpsState("ok", FpsReading(142.4, 71.2, 58.0, True))
-    assert texts(["fps"], fg)["fps"] == ("FPS · FG", "142 · real 71")  # generation seen, technology unknown
+    assert texts(["fps"], fg)["fps"] == ("FPS · FG", "142")  # generation seen, technology unknown
+    row = counter.fps_item(fg)
+    assert (row["sub_label"], row["sub"]) == ("real", "71")  # the real FPS has its own fixed sub-slot
+    assert "sub" not in counter.fps_item(plain)
+    big = counter.fps_item(FpsState("ok", FpsReading(123456.0, 5000.0, 99999.0, True)))
+    assert big["value"] == "9999" and big["sub"] == "999"  # never wider than the reserved digits
     assert texts(["fps"], FpsState("off"))["fps"] == ("FPS", "–")
     assert texts(["fps"], FpsState("ok"))["fps"] == ("FPS", "–")  # running, nothing presented yet
     assert texts(["fps_low"], fg)["fps_low"] == ("1% low", "58")
@@ -113,7 +118,7 @@ def test_czech_labels():
     i18n.load("cs")
     assert texts(["gpu_load"], FpsState("off"))["gpu_load"][0] == "Zátěž GPU"
     fg = FpsState("ok", FpsReading(142.0, 71.0, None, True))
-    assert texts(["fps"], fg)["fps"][1] == "142 · reálné 71"
+    assert counter.fps_item(fg)["sub_label"] == "reálné" and counter.fps_item(fg)["sub"] == "71"
 
 
 # --- geometry
@@ -126,11 +131,41 @@ def test_position_in_every_corner():
     assert counter.counter_position("top-left", (1920, 0, 3840, 1080), 300, 30, 12) == (1932, 12)  # a second monitor
 
 
-def test_strip_width_grows_with_the_content():
-    short = counter.strip_size(counter.build_items(["fps"], FpsState("off"), None, ""))
-    long = counter.strip_size(counter.build_items(["fps", "cpu_temp", "gpu_temp", "gpu_load", "clock"],
-                                                  FpsState("ok", FpsReading(142, 71, None, True)), SAMPLE, "14:32"))
-    assert long[0] > short[0] > 60 and long[1] == counter.HEIGHT
+def test_strip_size_depends_on_the_items_only_never_on_the_readings():
+    i18n.load("en")
+    all_items = list(counter.ITEMS)
+    one, many = counter.strip_size(["fps"]), counter.strip_size(all_items)
+    assert many[0] > one[0] > 60 and many[1] == counter.HEIGHT == one[1]
+    assert counter.strip_size(["clock", "fps"]) == counter.strip_size(["fps", "clock"])  # order does not matter
+    # a long sequence of changing readings (FG on / off, 1 -> 4 digits, missing sensors, warnings): the size never moves
+    sizes, widths = set(), set()
+    readings = [FpsState("off"), FpsState("permission"), FpsState("missing"), FpsState("ok"),
+                FpsState("ok", FpsReading(7.0, None, 3.0, False)), FpsState("ok", FpsReading(142.0, 71.0, 58.0, True)),
+                FpsState("ok", FpsReading(1000.0, 999.0, 888.0, True, ("dlss", "lsfg"))),
+                FpsState("ok", FpsReading(99999.0, 99999.0, None, True, ("fsr", "afmf"))), FpsState("ok", FpsReading(0.0, 0.0, 0.0, True))]
+    samples = [None, {}, SAMPLE, {"cpu": {"temp_c": 100.4}, "gpus": [{"percent": 100, "temp_c": 100, "mem_total_mb": 1}]},
+               {"cpu": {"temp_c": 5}, "gpus": [{"percent": 0, "temp_c": 9, "mem_total_mb": 1}]}]
+    for tech in (True, False):
+        for fps in readings:
+            for smp in samples:
+                for clock in ("00:00", "23:59", "9:05"):
+                    rowset = counter.build_items(all_items, fps, smp, clock, tech)
+                    sizes.add((tech, counter.strip_size([r["id"] for r in rowset], tech)))
+                    widths.add((tech, tuple(r["w"] for r in rowset)))
+                    assert all(len(r["value"]) <= 5 or r.get("wrap") for r in rowset)
+    assert len(sizes) == 2 and len(widths) == 2  # one size / one set of cell widths per show_tech value, whatever the readings
+    assert counter.strip_size(all_items, True)[0] > counter.strip_size(all_items, False)[0]  # the tag slot is reserved only when shown
+    assert sum(r["w"] for r in counter.build_items(all_items, FpsState("off"), None, "", True)) + 20 == many[0]
+
+
+def test_cell_widths_follow_the_language_not_the_values():
+    i18n.load("en")
+    en = counter.strip_size(["fps", "gpu_load"], False)
+    i18n.load("cs")
+    cs = counter.strip_size(["fps", "gpu_load"], False)
+    i18n.load("en")
+    assert cs[0] != en[0]  # "reálné" / "Zátěž GPU" need more room than "real" / "GPU load"
+    assert counter.item_width("clock") == counter.item_width("clock") and counter.item_width("cpu_temp") >= 5 * counter.CHAR_PX
 
 
 # --- manager (no window)
@@ -231,17 +266,17 @@ def test_download_refuses_a_wrong_file_and_accepts_the_right_one(tmp_path, monke
 # --- technology tag, stacking, the setting
 def test_tech_tag_text_and_the_setting_to_hide_it():
     stacked = FpsState("ok", FpsReading(240.0, 60.0, None, True, ("dlss", "lsfg")))
-    assert texts(["fps"], stacked)["fps"] == ("FPS · DLSS FG + LSFG", "240 · real 60")
+    assert texts(["fps"], stacked)["fps"] == ("FPS · DLSS FG + LSFG", "240")
     for techs, tag in ((("fsr",), "FSR FG"), (("xess",), "XeSS FG"), (("afmf",), "AFMF"), (("smooth",), "Smooth Motion"),
                        (("fsr", "afmf"), "FSR FG + AFMF"), ((), "FG")):
         got = counter.fps_item(FpsState("ok", FpsReading(120, 60, None, True, techs)))
         assert got["label"] == "FPS · " + tag
     hidden = counter.fps_item(FpsState("ok", FpsReading(240, 60, None, True, ("dlss", "lsfg"))), show_tech=False)
-    assert hidden == {"id": "fps", "label": "FPS", "value": "240 · real 60"}
+    assert hidden == {"id": "fps", "label": "FPS", "value": "240", "sub_label": "real", "sub": "60"}
     plain = counter.fps_item(FpsState("ok", FpsReading(142, None, None, False)))
     assert plain["label"] == "FPS" and plain["value"] == "142"  # no generation: no tag
     i18n.load("cs")
-    assert counter.fps_item(FpsState("ok", FpsReading(240, 60, None, True, ("afmf",))))["value"] == "240 · reálné 60"
+    assert counter.fps_item(FpsState("ok", FpsReading(240, 60, None, True, ("afmf",))))["sub_label"] == "reálné"
     i18n.load("en")
 
 
@@ -251,7 +286,7 @@ def test_tag_widens_the_strip_and_payload_honours_the_setting():
     on = counter.payload(s, fg, SAMPLE, "10:00")
     off = counter.payload({**s, "show_tech": False}, fg, SAMPLE, "10:00")
     assert on["items"][0]["label"] == "FPS · DLSS FG + LSFG" and off["items"][0]["label"] == "FPS"
-    assert counter.strip_size(on["items"])[0] > counter.strip_size(off["items"])[0]
+    assert counter.strip_size(s["items"], True)[0] > counter.strip_size(s["items"], False)[0]
 
 
 def test_show_tech_setting_validated_persisted_and_configured(tmp_path):
@@ -296,3 +331,154 @@ def test_covers_geometry():
     mon = (0, 0, 2560, 1440)
     assert covers((0, 0, 2560, 1440), mon) and covers((-8, -8, 2568, 1448), mon) and covers((1, 1, 2559, 1439), mon)
     assert not covers((100, 100, 2000, 1000), mon) and not covers(None, mon) and not covers(mon, None)
+
+
+# --- drag / lock / hotkeys (the counter behaves like a section widget)
+def test_layout_persists_counter_position_and_lock(tmp_path):
+    lay = Layout(tmp_path / "l.json")
+    assert lay.set_counter_position(300, -40) and lay.set_counter(locked=True) and lay.save()
+    again = Layout(tmp_path / "l.json").load()
+    assert again.counter == {"locked": True, "x": 300, "y": -40}
+    assert counter.saved_position(again.counter) == (300, -40)
+    assert not lay.set_counter_position("1", 2) and not lay.set_counter_position(True, 2) and not lay.set_counter_position(2 ** 40, 0)
+    assert not lay.set_counter(locked="yes") and lay.counter["x"] == 300
+    assert lay.clear_counter_position() and not lay.clear_counter_position()
+    assert counter.saved_position(lay.counter) is None and lay.counter["locked"] is True  # the lock outlives a reset
+    (tmp_path / "bad.json").write_text(json.dumps({"counter": {"x": 5, "locked": "x"}}))
+    assert Layout(tmp_path / "bad.json").load().counter == {}  # half a position / a non-bool lock are dropped
+
+
+def test_placement_uses_the_saved_position_snapped_to_a_monitor():
+    area, mons = (0, 0, 1920, 1080), [(0, 0, 1920, 1080), (1920, 0, 3840, 1080)]
+    assert counter.counter_rect(None, "top-right", area, 300, 48, 12, mons) == (1608, 12)  # no drag: the corner
+    assert counter.counter_rect((500, 400), "top-right", area, 300, 48, 12, mons) == (500, 400)  # dragged: kept as is
+    assert counter.counter_rect((2500, 400), "top-left", area, 300, 48, 12, mons) == (2500, 400)  # on the second monitor
+    assert counter.counter_rect((3800, 400), "top-left", area, 300, 48, 12, mons) == (3540, 400)  # pulled onto the monitor
+    assert counter.counter_rect((6000, 9000), "top-left", area, 300, 48, 12, [(0, 0, 1920, 1080)]) == (1620, 1032)  # monitor unplugged
+    assert counter.counter_rect((50, 50), "top-left", area, 300, 48, 12, []) == (50, 50)
+
+
+def test_a_drag_is_noticed_saved_and_ignored_when_locked(tmp_path):
+    mgr, lay, _ = manager(tmp_path)
+    assert not mgr.note_rect((10, 10, 100, 48))  # never placed: nothing to compare with
+    mgr._placed = (12, 12, 240, 48)
+    assert not mgr.note_rect((12, 12, 260, 48)) and lay.counter == {}  # a size change is ours, not a drag
+    assert mgr.note_rect((400, 300, 240, 48))
+    assert lay.counter == {"x": 400, "y": 300} and mgr._placed[:2] == (400, 300)
+    assert Layout(tmp_path / "l.json").load().counter["x"] == 400  # saved to disk
+    assert not mgr.note_rect((400, 300, 240, 48))  # the same place again: not a new drag
+    assert mgr.set_locked(True) and lay.counter["locked"] is True and mgr.info()["locked"] is True
+    assert not mgr.note_rect((900, 900, 240, 48)) and lay.counter["x"] == 400  # locked: put back, not saved
+    assert mgr.set_locked(False) and mgr.info()["locked"] is False and not mgr.set_locked("yes")
+    assert counter.moved_by_user((1, 2, 3, 4), (1, 2, 9, 9)) is False and counter.moved_by_user(None, (1, 2, 3, 4)) is False
+
+
+def test_reset_position_and_a_new_corner_forget_the_dragged_place(tmp_path):
+    mgr, lay, _ = manager(tmp_path)
+    lay.set_counter_position(700, 500)
+    assert mgr.info()["moved"] is True
+    assert mgr.reset_position() and mgr.info()["moved"] is False and mgr._placed is None
+    assert Layout(tmp_path / "l.json").load().counter == {}
+    lay.set_counter_position(700, 500)
+    assert mgr.apply_settings(items=["clock"]) and mgr.info()["moved"] is True  # unrelated change: stays
+    assert mgr.apply_settings(corner=Config().counter.corner) and mgr.info()["moved"] is True  # same corner: stays
+    assert mgr.apply_settings(corner="bottom-right") and mgr.info()["moved"] is False  # chosen anew: corner wins
+
+
+def test_main_hotkey_shows_and_hides_the_counter_with_the_overlay(tmp_path):
+    mgr, lay, sampler = manager(tmp_path, watch=5.0)
+    mgr.set_overlay_visible(False)  # the overlay starts hidden
+    mgr.set_enabled(True, save=False, reveal=False)  # enabled in Settings, waits for the first showing
+    assert mgr.is_on() and not mgr.visible() and sampler.watch_interval == 5.0
+    mgr.set_overlay_visible(True)  # main hotkey: show
+    assert mgr.visible() and sampler.watch_interval == counter.SENSOR_PERIOD_S
+    mgr.set_overlay_visible(False)  # main hotkey: hide hides everything, the setting stays
+    assert mgr.is_on() and not mgr.visible() and sampler.watch_interval == 5.0 and mgr.fps.target() is None
+    mgr.set_overlay_visible(True)
+    assert mgr.visible()
+    off, _, _ = manager(tmp_path)  # not enabled: the overlay's showing never brings it up
+    off.set_overlay_visible(False)
+    off.set_overlay_visible(True)
+    assert not off.is_on() and not off.visible()
+
+
+def test_counter_hotkey_flips_the_setting_and_does_not_fight_the_main_hotkey(tmp_path):
+    mgr, lay, _ = manager(tmp_path)
+    mgr.set_overlay_visible(False)
+    mgr.toggle()  # Ctrl+Shift+F over a hidden overlay: on and shown right away, saved
+    assert mgr.is_on() and mgr.visible() and Layout(tmp_path / "l.json").load().counter["enabled"] is True
+    mgr.set_overlay_visible(True)  # main hotkey shows the overlay: the counter stays
+    assert mgr.visible()
+    mgr.set_overlay_visible(False)  # main hotkey hides the overlay and the counter
+    assert mgr.is_on() and not mgr.visible()
+    mgr.toggle()  # enabled but hidden with the overlay: the counter hotkey reveals it, it does not switch it off
+    assert mgr.is_on() and mgr.visible()
+    mgr.toggle()  # shown: now it switches off (saved)
+    assert not mgr.is_on() and not mgr.visible() and Layout(tmp_path / "l.json").load().counter["enabled"] is False
+    mgr.set_overlay_visible(True)  # a disabled counter does not come back with the overlay
+    assert not mgr.visible()
+    mgr.toggle()
+    assert mgr.visible()
+
+
+def test_counter_window_style_is_never_activated_and_click_through_only_in_a_game():
+    from ultimate_overlay import screen
+
+    for ex in (0, screen.WS_EX_LAYERED, screen.WS_EX_APPWINDOW):
+        in_game, _ = screen.counter_style(ex, True)
+        desk, was = screen.counter_style(ex, False)
+        for style in (in_game, desk):
+            assert style & screen.WS_EX_NOACTIVATE and style & screen.WS_EX_LAYERED and style & screen.WS_EX_TOOLWINDOW
+            assert not style & screen.WS_EX_APPWINDOW
+        assert in_game & screen.WS_EX_TRANSPARENT and not desk & screen.WS_EX_TRANSPARENT
+        assert was == bool(ex & screen.WS_EX_LAYERED)
+    again, _ = screen.counter_style(screen.counter_style(0, True)[0], False)  # leaving the game: clickable again
+    assert not again & screen.WS_EX_TRANSPARENT
+
+
+def test_api_lock_and_reset_reach_the_manager(tmp_path):
+    from ultimate_overlay.app import Api
+
+    mgr, lay, _ = manager(tmp_path)
+    ctl = SimpleNamespace(counter=mgr, counter_info=mgr.info)
+    api = Api(Config(), None, None, None, ctl)
+    assert api.counter_lock(True) == {"ok": True, "locked": True} and lay.counter["locked"] is True
+    assert api.counter_lock("x") == {"ok": False, "locked": None}
+    lay.set_counter_position(5, 6)
+    got = api.counter_reset()
+    assert got["ok"] and got["counter"]["moved"] is False
+    assert api.counter_info()["locked"] is True
+
+
+def test_counter_hotkey_label_text_mentions_the_main_hotkey_in_both_languages():
+    for lang in ("en", "cs"):
+        i18n.load(lang)
+        assert "{hotkey}" in i18n.t("ui.counter.hotkey") and i18n.t("ui.counter.reset") != "ui.counter.reset"
+    i18n.load("en")
+
+
+# --- the counter does not follow the momentary foreground window between monitors
+MAIN, SIDE = (0, 0, 1920, 1080), (1920, 0, 3840, 1080)
+
+
+def test_game_on_a_secondary_monitor_keeps_the_counter_there_when_the_focus_moves():
+    mons = [MAIN, SIDE]
+    area, remembered = counter.pick_area(SIDE, None, mons, MAIN)  # full-screen game on the second monitor
+    assert area == SIDE and remembered == SIDE
+    pos = counter.counter_rect(None, "top-left", area, 300, 48, 12, mons)
+    for _ in range(3):  # the user clicks on the main monitor / the desktop: no game in front any more
+        area2, remembered = counter.pick_area(None, remembered, mons, MAIN)
+        assert area2 == SIDE and counter.counter_rect(None, "top-left", area2, 300, 48, 12, mons) == pos == (1932, 12)
+    assert counter.pick_area(MAIN, remembered, mons, MAIN) == (MAIN, MAIN)  # only a game on another monitor moves it
+    assert counter.pick_area(None, None, mons, MAIN) == (MAIN, None)  # no game ever seen: the main work area
+
+
+def test_a_forgotten_monitor_falls_back_and_the_saved_position_ignores_the_foreground():
+    area, remembered = counter.pick_area(None, SIDE, [MAIN], MAIN)  # the second monitor was unplugged
+    assert area == MAIN and remembered is None
+    mons = [MAIN, SIDE]
+    # a dragged position is honoured whatever monitor the game / the focus is on ...
+    assert counter.counter_rect((2400, 300), "top-left", MAIN, 300, 48, 12, mons) == (2400, 300)
+    assert counter.counter_rect((2400, 300), "top-left", SIDE, 300, 48, 12, mons) == (2400, 300)
+    # ... and is snapped onto a connected monitor only when its own monitor is gone
+    assert counter.counter_rect((2400, 300), "top-left", MAIN, 300, 48, 12, [MAIN]) == (1620, 300)

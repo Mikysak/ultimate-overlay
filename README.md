@@ -14,15 +14,17 @@ An optional integration shows the status of the Jarvis local voice assistant. It
 ## What's new in 0.2.0
 
 **In-game mini counter.** A small always-on-top strip in a corner of the game's screen with **FPS**, CPU and GPU
-temperature and GPU load (optionally the 1 % low and a clock). Mouse clicks pass straight through it and it never takes
-focus. Toggle it with **Ctrl+Shift+F**, pick the corner and the values in **Settings**.
+temperature and GPU load (optionally the 1 % low and a clock). It never takes focus and, while a game is in front,
+mouse clicks pass straight through it. It is part of the overlay: **Ctrl+Shift+O** shows and hides it together with
+the other windows (if it is enabled in **Settings**), and you can **drag it with the mouse** and lock it like a section
+window. **Ctrl+Shift+F** stays as an extra on / off switch just for the counter.
 
 ![The in-game counter: FPS 64, GPU 63 °C, GPU load 54 %](docs/images/counter.png)
 
 - FPS comes from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), measured only for the game in
   the foreground and only while the counter is shown.
-- With frame generation it shows both numbers, e.g. `FPS · DLSS FG + LSFG` over `240 · real 60`: frames the screen
-  got vs frames the game actually rendered, and which technologies are stacked (the tag can be switched off in
+- With frame generation it shows both numbers, e.g. `FPS · DLSS FG + LSFG` over `240` and a small `real 60`: frames the
+  screen got vs frames the game actually rendered, and which technologies are stacked (the tag can be switched off in
   Settings). Layers are never double-counted; if the signals contradict each other only the displayed number is shown.
 
   | Technology | How it is detected | Verified live |
@@ -34,6 +36,11 @@ focus. Toggle it with **Ctrl+Shift+F**, pick the corner and the values in **Sett
   | NVIDIA Smooth Motion, in-engine frame generation without markers (old FSR 3.0, mods) | **not detectable** - PresentMon only sees the game's own presents, so you get one displayed number | - |
 
   Only plain FPS (no frame generation) has been verified on a real game so far.
+- The strip never jumps: every cell has a fixed width reserved for its worst case (4-digit FPS, `100°C`, `100%`, the
+  small real-FPS slot, the longest technology tag if shown), digits are tabular, and the window size depends only on the
+  items, the language and the tag option, never on the current values.
+- The counter stays on the monitor of the last game it saw (or at the place you dragged it to); focusing another monitor
+  does not move it.
 - English and Czech, with a language switch in the new **Settings** card (gear button in the panel header).
 
 Full list in [CHANGELOG.md](CHANGELOG.md).
@@ -51,7 +58,7 @@ Full list in [CHANGELOG.md](CHANGELOG.md).
 | **In-game counter** | FPS (real vs. generated), temperatures, GPU load, clock in a slim always-on-top strip | PresentMon, NVML / HWiNFO |
 | **Jarvis** (optional) | Assistant mode, one Turn on / Turn off button, mute microphone, open Jarvis | Local Jarvis on `127.0.0.1:8765` |
 
-Controls: **Ctrl+Shift+O** show / hide, **Ctrl+Shift+F** in-game counter, **Esc** hide, **Space** play / pause. Drag the panel by its top bar; the position
+Controls: **Ctrl+Shift+O** show / hide (including the in-game counter when it is enabled), **Ctrl+Shift+F** turn the in-game counter on / off, **Esc** hide, **Space** play / pause. Drag the panel by its top bar; the position
 is remembered, and double-clicking the bar snaps it back to the screen edge. Position and height are recomputed on
 every show, so resolution and monitor changes are handled. There are no scrollbars: the window fits its content.
 
@@ -72,13 +79,31 @@ never take focus. They are visible over borderless-window games, not over exclus
 ### In-game counter
 
 A slim strip that stays on screen while you play: **FPS**, CPU temperature, GPU temperature, GPU load and,
-optionally, the 1 % low FPS and a clock. It is its own always-on-top window that never takes the focus and always
-lets the mouse through, so it cannot get in your way. Press **Ctrl+Shift+F** to show or hide it (independent of the
-main hotkey, it works while the panel is closed), or use **Settings** in the panel (show / corner / items).
+optionally, the 1 % low FPS and a clock. It is its own always-on-top window that never takes the focus. It is a
+widget of the overlay and behaves like the section windows:
+
+- **Show / hide.** The main hotkey (**Ctrl+Shift+O**, also Esc) shows and hides it together with the other windows - but
+  only if *Show the counter* is ticked in **Settings**. A disabled counter never appears with the overlay.
+- **Ctrl+Shift+F** (`[counter] hotkey`, set it to `""` to disable) is an optional extra, independent of the overlay:
+  while the counter is showing it switches the counter off (saved, like unticking the setting); otherwise it switches it
+  on and shows it right away, even over a hidden overlay. When the main hotkey has hidden an enabled counter, Ctrl+Shift+F
+  reveals it again instead of disabling it. Hiding the overlay always hides the counter too; showing it brings an enabled
+  counter back.
+- **Drag and lock.** While unlocked, drag the strip itself (there is no header). Hover it and a small lock appears in the
+  corner (the same lock as on the section windows): a locked counter stays put. The place is saved in `data/layout.json`
+  (with the lock) and snapped onto a connected monitor, so an unplugged monitor never strands it off screen.
+- **Corner.** The *Corner* setting is only the default place. Choosing another corner (or **Reset position** in Settings)
+  forgets the dragged place and puts it into that corner of the monitor of the last game it saw; it does not follow
+  whatever window you focus (e.g. on another monitor).
+- **Click-through.** While a full-screen game is in the foreground the counter lets the mouse through (the same rule as
+  the other windows, `click_through_in_game`); with no game in front (e.g. the overlay shown over the desktop) it can be
+  grabbed and dragged. It never activates, so it does not steal the focus.
+- **Stable size.** Cells have fixed widths (see above), so the strip does not change size or shift as values change.
 
 Frame generation (NVIDIA DLSS FG, AMD AFMF / FSR FG, Intel XeSS-FG) makes the number you see higher than what the
-game really renders. When generated frames are detected the counter shows both: `FPS 142 · real 71`
-(displayed frames, and the frames the game itself rendered). Without frame generation it shows one number: `FPS 142`.
+game really renders. When generated frames are detected the counter shows both: `142` and a small `real 71` next to it
+(displayed frames, and the frames the game itself rendered; the slot is always reserved). Without frame generation it
+shows one number: `142`.
 "1 % low" is the frame rate of the slowest 1 % of the game's own frames over the last 5 seconds.
 
 FPS comes from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) console application, run only while the
@@ -106,7 +131,7 @@ tell apart (XeSS-FG and AFMF at the moment); with others you see the single disp
 
 ```toml
 [counter]
-enabled = false                 # show at startup
+enabled = false                 # "Show the counter": part of the overlay, shown / hidden with Ctrl+Shift+O
 hotkey = "ctrl+shift+f"
 corner = "top-left"             # top-left | top-right | bottom-left | bottom-right
 items = ["fps", "cpu_temp", "gpu_temp", "gpu_load"]   # also "fps_low", "clock"

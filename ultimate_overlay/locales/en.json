@@ -169,5 +169,7 @@
  "ui.counter.tech": "Show the frame generation technology",
  "ui.counter.tech.title": "Adds the technology to the FPS label, e.g. FPS · DLSS FG + LSFG",
  "ui.counter.items": "Items on the counter:",
- "ui.counter.hotkey": "{hotkey} shows / hides the counter"
+ "ui.counter.hotkey": "{hotkey} turns the counter on / off · the main hotkey shows / hides it together with the overlay (while it is enabled here) · drag it with the mouse, the lock appears on hover",
+ "ui.counter.reset": "Reset position",
+ "ui.counter.reset.title": "Put the counter back into the chosen corner of the game's monitor"
 }

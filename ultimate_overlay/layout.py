@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import time
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -124,6 +125,11 @@ def _counter_from_json(data: object) -> dict:
             out["items"] = items
         if isinstance(data.get("show_tech"), bool):
             out["show_tech"] = data["show_tech"]
+        if isinstance(data.get("locked"), bool):
+            out["locked"] = data["locked"]
+        x, y = _int(data.get("x"), -MAX_COORD, MAX_COORD), _int(data.get("y"), -MAX_COORD, MAX_COORD)
+        if x is not None and y is not None:  # where the user dragged it (physical pixels, like the sections)
+            out["x"], out["y"] = x, y
     return out
 
 
@@ -204,16 +210,25 @@ class Layout:
         return self
 
     def save(self) -> bool:
+        # The whole write happens under the lock: two threads (the counter loop and a UI call) used to write the same
+        # .tmp at once and os.replace failed with WinError 32. A reader (antivirus, indexer) can still hold the target
+        # for a moment, so the replace is retried briefly.
         with self._lock:
             doc = {"version": 1, "mode": self.mode, "panel_h": self.panel_h, "language": self.language, "counter": dict(self.counter), "sections": {s: st.to_json() for s, st in self.sections.items()}}
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(doc, indent=1), encoding="utf-8")
-            os.replace(tmp, self.path)
-            return True
-        except OSError:
-            log.warning("Could not save the layout (%s)", self.path, exc_info=True)
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_text(json.dumps(doc, indent=1), encoding="utf-8")
+                for attempt in range(5):
+                    try:
+                        os.replace(tmp, self.path)
+                        return True
+                    except PermissionError:
+                        if attempt == 4:
+                            raise
+                        time.sleep(0.05 * (attempt + 1))
+            except OSError:
+                log.warning("Could not save the layout (%s)", self.path, exc_info=True)
             return False
 
     # --- changes (each returns False for an unknown section / value)
@@ -233,7 +248,7 @@ class Layout:
         return True
 
     def set_counter(self, enabled: object = None, corner: object = None, items: object = None,
-                    show_tech: object = None) -> bool:
+                    show_tech: object = None, locked: object = None) -> bool:
         """Remember the mini counter choices (None = leave as is). False when a value is invalid (nothing changes)."""
         from .counter import valid_corner, valid_items
 
@@ -255,9 +270,30 @@ class Layout:
             if not isinstance(show_tech, bool):
                 return False
             new["show_tech"] = show_tech
+        if locked is not None:
+            if not isinstance(locked, bool):
+                return False
+            new["locked"] = locked
         with self._lock:
             self.counter.update(new)
         return True
+
+    def set_counter_position(self, x: object, y: object) -> bool:
+        """Remember where the user dragged the counter (False for anything but two sane integers)."""
+        xi, yi = _int(x, -MAX_COORD, MAX_COORD), _int(y, -MAX_COORD, MAX_COORD)
+        if xi is None or yi is None:
+            return False
+        with self._lock:
+            self.counter["x"], self.counter["y"] = xi, yi
+        return True
+
+    def clear_counter_position(self) -> bool:
+        """Forget the dragged place: the counter goes back to the chosen corner. True when there was one."""
+        with self._lock:
+            had = "x" in self.counter or "y" in self.counter
+            self.counter.pop("x", None)
+            self.counter.pop("y", None)
+        return had
 
     def set_locked(self, section: object, locked: object) -> bool:
         sid = valid_section(section)
