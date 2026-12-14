@@ -297,3 +297,63 @@ def test_failure_to_start_is_an_error_not_an_exception():
     mon = FpsMonitor("pm.exe", runner=broken, clock=Clock())
     mon.set_target(5)
     assert mon.state().status == "error"
+
+
+# --- NVIDIA DLSS FG through PC Latency markers (MsBetweenSimulationStart)
+def pcl_csv(n: int, display_ms: float, sim_ms: float | None, every: int = 1, quoted: bool = False) -> list[str]:
+    """`every` presents share one real frame: only the first of each group carries the simulation interval."""
+    out = []
+    for i in range(n):
+        sim = "NA" if sim_ms is None or i % every else f"{sim_ms}"
+        cols = ["game.exe", "4242", "0x1", "DXGI", "0", "0", "1", "Hardware: Independent Flip", "Application", "1.0",
+                sim, f"{display_ms}", f"{display_ms}", "0.1"]
+        out.append(",".join(f'"{c}"' for c in cols) if quoted else ",".join(cols))
+    return out
+
+
+def test_pcl_absent_behaves_as_before():
+    agg = FpsAggregator()
+    feed(agg, pcl_csv(120, 7.0, None))
+    r = agg.reading(100.5)
+    assert r.real is None and not r.generated and r.displayed == pytest.approx(142.9, abs=0.5)
+
+
+def test_reflex_without_frame_generation_is_one_number():
+    agg = FpsAggregator()
+    feed(agg, pcl_csv(150, 7.0, 7.0))
+    r = agg.reading(100.5)
+    assert r.real is None and not r.generated
+
+
+def test_dlss_frame_generation_2x():
+    agg = FpsAggregator()
+    feed(agg, pcl_csv(300, 1000 / 140, 1000 / 70, every=2))
+    r = agg.reading(100.5)
+    assert r.generated and r.displayed == pytest.approx(140.0, abs=0.5) and r.real == pytest.approx(70.0, abs=0.5)
+
+
+def test_dlss_multi_frame_generation_4x():
+    agg = FpsAggregator()
+    feed(agg, pcl_csv(480, 1000 / 240, 1000 / 60, every=4))
+    r = agg.reading(100.5)
+    assert r.generated and r.displayed == pytest.approx(240.0, abs=0.5) and r.real == pytest.approx(60.0, abs=0.5)
+
+
+def test_pcl_quoted_csv_fields_and_too_few_values():
+    agg = FpsAggregator()
+    feed(agg, pcl_csv(300, 1000 / 140, 1000 / 70, every=2, quoted=True))
+    assert agg.reading(100.5).real == pytest.approx(70.0, abs=0.5)
+    few = FpsAggregator()  # 5 PCL values only: not enough
+    feed(few, pcl_csv(5, 1000 / 140, 1000 / 70) + pcl_csv(200, 1000 / 140, None))
+    assert few.reading(100.5).real is None
+
+
+def test_afmf_frame_type_path_unchanged_with_pcl_column():
+    agg = FpsAggregator()
+    feed(agg, fg_csv(kind="AMD AFMF"))
+    r = agg.reading(100.5)
+    assert r.generated and r.real == pytest.approx(60.0, abs=0.5)
+
+
+def test_command_line_tracks_pc_latency():
+    assert "--track_pc_latency" in build_args("pm.exe", 1)

@@ -22,8 +22,8 @@ focus. Toggle it with **Ctrl+Shift+F**, pick the corner and the values in **Sett
 - FPS comes from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), measured only for the game in
   the foreground and only while the counter is shown.
 - With frame generation it shows both numbers, e.g. `FPS 142 · real 71`: frames the screen got vs frames the game
-  actually rendered. This works for AMD AFMF and Intel XeSS-FG; NVIDIA DLSS Frame Generation is not told apart by
-  PresentMon yet, so with DLSS FG you see a single number.
+  actually rendered. This works for AMD AFMF and Intel XeSS-FG. NVIDIA DLSS Frame Generation is detected through
+  Reflex / PC Latency markers - experimental, not yet verified on a DLSS FG game.
 - English and Czech, with a language switch in the new **Settings** card (gear button in the panel header).
 
 Full list in [CHANGELOG.md](CHANGELOG.md).

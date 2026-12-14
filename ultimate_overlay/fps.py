@@ -3,7 +3,7 @@
 PresentMon 2.6 is started like this (flags checked against `PresentMon-2.6.1-x64.exe --help`):
 
     PresentMon-2.6.1-x64.exe --process_id <pid> --output_stdout --no_console_stats --track_frame_type
-        --no_track_gpu --no_track_input --session_name UltimateOverlayFps --stop_existing_session
+        --track_pc_latency --no_track_gpu --no_track_input --session_name UltimateOverlayFps --stop_existing_session
         --terminate_on_proc_exit
 
 and prints one CSV row per frame that reached the display. Columns used (matched by header name): `FrameType`,
@@ -12,6 +12,11 @@ and prints one CSV row per frame that reached the display. Columns used (matched
 * Displayed FPS = every displayed row in the last second of displayed time (generated frames included).
 * Real FPS = only the rows rendered by the application (`FrameType` "Application"; PresentMon 2.6 emits
   "Intel XeSS-FG" and "AMD AFMF" for generated frames). Shown only while generated frames exist.
+* NVIDIA DLSS Frame Generation is not marked in `FrameType`. With `--track_pc_latency` PresentMon fills
+  `MsBetweenSimulationStart` (time between simulation starts of real frames, NA without Reflex / PC Latency data).
+  Real FPS = 1000 / mean of those values in the same window (needs PCL_MIN_VALUES of them); frame generation counts as
+  active when displayed / real >= PCL_FG_RATIO. Games without PCL data behave exactly as before. (Experimental: not
+  yet verified on a game with DLSS FG.)
 * 1 % low = 1000 / mean of the slowest 1 % of the application's frame times over the last 5 seconds.
 
 This module has no GUI and does no work at import. The process, its pipes and the Job Object are the only I/O.
@@ -37,6 +42,8 @@ LOW_WINDOW_MS = 5000.0  # frame time the 1 % low is computed over
 LOW_MIN_FRAMES = 30
 STALE_S = 2.0  # no row for this long: the game is not presenting (menu, minimised, paused)
 RETRY_S = 5.0  # pause before PresentMon is started again after it died on its own
+PCL_MIN_VALUES = 10  # fewer simulation-start values in the window: treated as "no PC Latency data"
+PCL_FG_RATIO = 1.5  # displayed / simulation rate from which the PCL path calls it frame generation
 GENERATED_MARKS = ("xess-fg", "xefg", "afmf", "dlss", "fsr", "frame gen", "generated")
 
 
@@ -80,6 +87,7 @@ class Frame:
     generated: bool  # a frame made by frame generation, not rendered by the application
     between_presents_ms: float | None  # MsBetweenPresents (None = NA)
     between_display_ms: float | None  # MsBetweenDisplayChange (None / 0 = the frame was not displayed)
+    simulation_ms: float | None = None  # MsBetweenSimulationStart (None = NA: no PC Latency data)
 
 
 def _num(text: str) -> float | None:
@@ -121,8 +129,9 @@ def parse_row(line: str, header: dict[str, int]) -> Frame | None:
     if presents is None:
         return None
     display = col("MsBetweenDisplayChange")
+    sim = col("MsBetweenSimulationStart")
     return Frame(is_generated(col("FrameType") or "Application"), _num(presents),
-                 _num(display) if display is not None else None)
+                 _num(display) if display is not None else None, _num(sim) if sim is not None else None)
 
 
 # --- aggregation
@@ -140,7 +149,7 @@ class FpsAggregator:
 
     def __init__(self, window_ms: float = WINDOW_MS, low_window_ms: float = LOW_WINDOW_MS) -> None:
         self.window_ms, self.low_window_ms = window_ms, low_window_ms
-        self._frames: deque[tuple[bool, float, float | None]] = deque(maxlen=8000)  # (generated, displayed ms, present ms)
+        self._frames: deque[tuple[bool, float, float | None, float | None]] = deque(maxlen=8000)  # (generated, displayed ms, present ms, simulation ms)
         self._has_display = False
         self.last_at = 0.0
 
@@ -152,7 +161,8 @@ class FpsAggregator:
         if frame.between_display_ms is None and not self._has_display and frame.between_presents_ms:
             disp = frame.between_presents_ms  # no display column at all: the present rate stands in for it
         pres = frame.between_presents_ms if (frame.between_presents_ms or 0) > 0 else None
-        self._frames.append((frame.generated, disp, pres))
+        sim = frame.simulation_ms if (frame.simulation_ms or 0) > 0 else None
+        self._frames.append((frame.generated, disp, pres, sim))
 
     def reading(self, now: float) -> FpsReading:
         if not self._frames or now - self.last_at > STALE_S:
@@ -160,7 +170,10 @@ class FpsAggregator:
         shown = rendered = 0
         span = 0.0
         generated = False
-        for gen, disp, _pres in reversed(self._frames):
+        sims: list[float] = []
+        for gen, disp, _pres, sim in reversed(self._frames):
+            if sim is not None:
+                sims.append(sim)
             if disp > 0:
                 shown += 1
                 span += disp
@@ -173,12 +186,16 @@ class FpsAggregator:
             return FpsReading()
         displayed = shown * 1000.0 / span
         real = rendered * 1000.0 / span if generated else None
+        if not generated and len(sims) >= PCL_MIN_VALUES:  # NVIDIA: the cadence of the simulation, not the row count
+            pcl = 1000.0 / (sum(sims) / len(sims))
+            if displayed / pcl >= PCL_FG_RATIO:
+                generated, real = True, pcl
         return FpsReading(round(displayed, 1), round(real, 1) if real is not None else None, self._low1(), generated)
 
     def _low1(self) -> float | None:
         times: list[float] = []
         total = 0.0
-        for gen, _disp, pres in reversed(self._frames):
+        for gen, _disp, pres, _sim in reversed(self._frames):
             if gen or pres is None:
                 continue
             times.append(pres)
@@ -289,7 +306,7 @@ def _kill_with_us(proc: "subprocess.Popen[bytes]") -> None:  # pragma: no cover 
 def build_args(exe: str | Path, pid: int, session: str = SESSION_NAME) -> list[str]:
     """The command line. Never `--restart_as_admin`: the overlay does not elevate anything."""
     return [str(exe), "--process_id", str(int(pid)), "--output_stdout", "--no_console_stats", "--track_frame_type",
-            "--no_track_gpu", "--no_track_input", "--session_name", session, "--stop_existing_session",
+            "--track_pc_latency", "--no_track_gpu", "--no_track_input", "--session_name", session, "--stop_existing_session",
             "--terminate_on_proc_exit"]
 
 
