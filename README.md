@@ -153,6 +153,8 @@ The overlay exposes `GET http://127.0.0.1:8766/status` (JSON with the latest sen
 for Jarvis. It binds to loopback only, checks the `Host` header against DNS rebinding, and never includes process
 names. Disable it with `[server] enabled = false`.
 
+JARVIS IS NOT YET OUT but eventually once I figure out everything it will probably possibly maybe be out (nevaaaah).
+
 ## Privacy
 
 Everything is local. The overlay makes no internet connections and has no telemetry or accounts. The only network
