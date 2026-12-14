@@ -1,4 +1,4 @@
-# Ultimate Overlay – nastavení. Tajné věci (adresy webhooků) patří do config.local.toml, který není v gitu.
+# Ultimate Overlay – nastavení. Místní přepisy patří do config.local.toml, který není v gitu.
 
 [hotkeys]
 toggle = "ctrl+shift+o" # zobrazit / skrýt overlay (stejná zkratka; nic jiného se s ní neotevře)
@@ -11,6 +11,10 @@ width = 460
 side = "right"           # "right" | "left"
 margin = 12
 start_visible = false
+# click_through_in_game = true   # hra na celou obrazovku na popředí: myš projde přes overlay (žádný hover ani kliky)
+
+[layout]
+mode = "panel"           # "panel" = jeden panel, "sections" = každá sekce vlastní okno (jde zamknout na místě); přepnutí v overlayi se pamatuje v data/layout.json
 
 [sensors]
 interval_ms = 1000       # jak často se měří, když je overlay vidět (skrytý jen hlídá, viz [alerts])
@@ -48,16 +52,6 @@ board_temp_crit = 105
 phone = true             # nová upozornění poslat i do telefonu přes Jarvise (POST /api/notify, jen na [jarvis] url)
 phone_level = "crit"     # "crit" = jen kritická, "warn" = i varování (zaplněná VRAM je skoro pořád)
 
-[discord]
-mute_keys = ""           # tvoje globální zkratka z Discordu (Nastavení -> Klávesové zkratky), např. "ctrl+shift+m"
-deafen_keys = ""
-quick_switcher_keys = "ctrl+k"
-quick_messages = ["brb", "gg", "jdu hrát, kdo se přidá?"]
-username = ""
-
-# [discord.webhooks] patří do config.local.toml:
-#   [discord.webhooks]
-#   general = "https://discord.com/api/webhooks/…"
 
 [jarvis]
 enabled = true           # ukázat stav hlasového agenta, když běží

@@ -5,33 +5,59 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ultimate Overlay</title>
 <style>
-:root{--bg:rgba(13,16,22,.92);--card:rgba(255,255,255,.055);--line:rgba(255,255,255,.09);--text:#e8ecf3;
-  --muted:#8e98aa;--accent:#5b9dff;--ok:#5fd38d;--warn:#f2c14e;--hot:#ff6b6b;--bar:rgba(255,255,255,.1)}
+/* "Jarvis HUD": dark navy, cyan accent with glow, amber warnings, red only when critical. System fonts only. */
+:root{--bg:rgba(5,8,13,.95);--panel:#070C12;--card:#08111A;--line:#12324A;--text:#DDE8F0;--muted:#7E97A8;
+  --accent:#38E1FF;--glow:#38E1FF33;--ok:#3DDC97;--warn:#FFB547;--hot:#FF4D5E;--bar:#0E1C29;
+  --head:Bahnschrift,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono",Consolas,monospace}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:transparent;color:var(--text);
   font:13px/1.35 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;user-select:none;overflow:hidden}
-#panel{height:100%;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);
-  border-radius:14px;overflow:hidden}
-header{display:flex;align-items:baseline;gap:10px;padding:12px 14px 8px;cursor:move}
-#clock{font-size:26px;font-weight:600;letter-spacing:.5px}
-#date{color:var(--muted)}
-#close{margin-left:auto;background:none;border:0;color:var(--muted);font-size:18px;cursor:pointer;padding:2px 6px;border-radius:6px}
-#close:hover{background:var(--card);color:var(--text)}
-main{flex:1;overflow-y:auto;padding:0 12px 10px;display:flex;flex-direction:column;gap:10px}
-main::-webkit-scrollbar{width:6px}main::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px}
-.card h2{margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);
-  display:flex;align-items:center;gap:8px}
-.card h2 .right{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400}
-button{font:inherit;color:var(--text);background:rgba(255,255,255,.08);border:1px solid var(--line);
+#panel{position:relative;height:100%;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);
+  border-radius:8px;overflow:hidden;box-shadow:inset 0 0 40px #38E1FF0A,0 0 16px #38E1FF22}  /* = the 8 px Windows 11 rounds the window to */
+/* slow scanline sweep (compositor-only transform animation) */
+#panel::after{content:"";position:absolute;left:0;right:0;top:0;height:90px;pointer-events:none;z-index:5;
+  background:linear-gradient(to bottom,transparent,#38E1FF0D 50%,transparent);transform:translateY(-100px);
+  animation:sweep 9s linear infinite}
+@keyframes sweep{to{transform:translateY(120vh)}}
+header{display:flex;align-items:center;gap:10px;padding:11px 14px 8px;cursor:move;border-bottom:1px solid var(--line);
+  background:linear-gradient(to bottom,#0A1824,transparent)}
+#clock{font:600 26px/1 var(--mono);letter-spacing:.5px;color:var(--text);text-shadow:0 0 12px #38E1FF55}
+#date{color:var(--muted);font-family:var(--head);letter-spacing:.6px;white-space:nowrap}
+#close{background:none;border:0;color:var(--muted);font-size:18px;cursor:pointer;padding:2px 6px;border-radius:6px}
+#close:hover{background:var(--card);color:var(--text);box-shadow:none}
+/* arc reactor */
+.reactor{position:relative;width:26px;height:26px;flex:none;border-radius:50%;color:var(--accent)}
+.reactor i{position:absolute;border-radius:50%;display:block}
+.reactor .r1{inset:0;border:2px dashed currentColor;opacity:.75;animation:spin 8s linear infinite}
+.reactor .r2{inset:5px;border:1.5px solid currentColor;border-top-color:transparent;border-bottom-color:transparent;animation:spin 3.5s linear infinite reverse}
+.reactor .r3{inset:10px;background:currentColor;box-shadow:0 0 10px 2px currentColor;animation:pulse 2.6s ease-in-out infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{opacity:.45}}
+.reactor.sm{width:34px;height:34px}.reactor.sm .r2{inset:7px}.reactor.sm .r3{inset:13px}
+.reactor.warn{color:var(--warn)}.reactor.off{color:var(--muted)}.reactor.off .r3{box-shadow:none;animation:none;opacity:.5}
+.reactor.down{color:#3B4B58}.reactor.down i{animation:none}.reactor.down .r3{box-shadow:none;opacity:.4}
+body.paused *,body.paused #panel::after{animation-play-state:paused!important}
+main{flex:1;overflow:hidden;padding:10px 12px 10px;display:flex;flex-direction:column;gap:10px}
+/* no scrollbar anywhere, ever: the window is fitted to its content instead (fit()) */
+*{scrollbar-width:none}*::-webkit-scrollbar{display:none;width:0;height:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px;
+  box-shadow:0 0 16px #38E1FF0F}
+.card h2{margin:0 0 8px;font:600 11px/1.2 var(--head);letter-spacing:1.4px;text-transform:uppercase;color:var(--accent);
+  display:flex;align-items:center;gap:8px;text-shadow:0 0 8px #38E1FF44}
+.card h2 .right{margin-left:auto;text-transform:none;letter-spacing:0;font:400 13px/1.2 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;text-shadow:none;color:var(--muted)}
+button{font:inherit;color:var(--text);background:#0B1D2C;border:1px solid var(--line);
   border-radius:8px;padding:6px 10px;cursor:pointer}
-button:hover{background:rgba(255,255,255,.14)}button:active{transform:translateY(1px)}
-button:disabled{opacity:.35;cursor:default}
-button.primary{background:var(--accent);border-color:transparent;color:#06101f;font-weight:600}
+button:hover{background:#10293D;border-color:#1E5B80;box-shadow:0 0 12px #38E1FF33}button:active{transform:translateY(1px)}
+button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+button:disabled{opacity:.35;cursor:default;box-shadow:none}
+button.primary{background:var(--accent);border-color:transparent;color:#03141C;font-weight:600;box-shadow:0 0 14px #38E1FF55}
+button.primary:hover{background:#6BEBFF}
+button.on{background:#0F3347;border-color:var(--accent);color:var(--accent);box-shadow:0 0 12px #38E1FF44}
 .muted{color:var(--muted)}.small{font-size:12px}
 /* media */
 #media{display:flex;gap:11px;align-items:center}
-#thumb{width:64px;height:64px;border-radius:9px;background:var(--bar) center/cover no-repeat;flex:none;
+#thumb{width:64px;height:64px;border-radius:9px;background:var(--bar) center/cover no-repeat;flex:none;border:1px solid var(--line);
   display:flex;align-items:center;justify-content:center;font-size:24px;color:var(--muted)}
 #mtext{min-width:0;flex:1}
 #mtitle{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -40,77 +66,109 @@ button.primary{background:var(--accent);border-color:transparent;color:#06101f;f
 #mctl button{width:38px;padding:5px 0;font-size:15px}
 #mctl #play{width:52px}
 .progress{height:4px;background:var(--bar);border-radius:2px;margin-top:10px;overflow:hidden}
-.progress>i{display:block;height:100%;width:0;background:var(--accent)}
-#mtime{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:3px}
+.progress>i{display:block;height:100%;width:0;background:var(--accent);box-shadow:0 0 8px var(--accent)}
+#mtime{display:flex;justify-content:space-between;color:var(--muted);font:11px var(--mono);margin-top:3px}
 #volrow{display:flex;align-items:center;gap:8px;margin-top:9px}
 #volrow input{flex:1;accent-color:var(--accent)}
-#volrow span{width:34px;text-align:right;color:var(--muted)}
+#volrow span{width:40px;text-align:right;color:var(--muted);font-family:var(--mono)}
 #volmute{width:36px;padding:4px 0}
 /* meters */
 .row{display:flex;align-items:center;gap:8px;margin:6px 0}
-.row .label{width:42px;color:var(--muted);flex:none}
-.row .value{width:92px;text-align:right;flex:none;font-variant-numeric:tabular-nums}
-.bar{flex:1;height:8px;background:var(--bar);border-radius:4px;overflow:hidden}
-.bar>i{display:block;height:100%;width:0;background:var(--accent);border-radius:4px;transition:width .35s}
+.row .label{width:42px;color:var(--muted);flex:none;font-family:var(--head);letter-spacing:.5px}
+.row .value{width:104px;text-align:right;flex:none;font:12px var(--mono)}
+.bar{flex:1;height:8px;background:var(--bar);border-radius:4px;overflow:hidden;border:1px solid #0F2A3E}
+.bar>i{display:block;height:100%;width:0;background:var(--accent);border-radius:4px;transition:width .35s;
+  box-shadow:0 0 10px var(--g,var(--accent))}
 .big{display:flex;align-items:flex-end;gap:10px}
-.big b{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1}
+.big b{font:600 28px/1 var(--mono);text-shadow:0 0 14px #38E1FF55}
 .big .chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
-.chip{background:var(--bar);border-radius:999px;padding:2px 8px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.chip.warn{color:var(--warn)}.chip.hot{color:var(--hot)}.chip.ok{color:var(--ok)}
+.chip{background:var(--bar);border:1px solid #0F2A3E;border-radius:999px;padding:2px 8px;font:12px var(--mono);white-space:nowrap}
+.chip.warn{color:var(--warn);border-color:#6B4A18}.chip.hot{color:var(--hot);border-color:#7A2630}.chip.ok{color:var(--ok)}
 canvas.spark{width:100%;height:34px;display:block;margin-top:7px}
 #cores{display:flex;gap:3px;height:22px;align-items:flex-end;margin-top:7px}
-#cores i{flex:1;background:var(--accent);opacity:.75;border-radius:2px 2px 0 0;min-height:2px;transition:height .35s}
+#cores i{flex:1;background:var(--accent);opacity:.8;border-radius:2px 2px 0 0;min-height:2px;transition:height .35s;box-shadow:0 0 6px #38E1FF66}
 .gpu{padding-top:8px;margin-top:8px;border-top:1px solid var(--line)}
 .gpu:first-child{padding-top:0;margin-top:0;border-top:0}
 .gpu .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 100%}
 .gpu .big{flex-wrap:wrap;gap:6px}.gpu .big .chips{margin-left:0}
 table{width:100%;border-collapse:collapse}
-td{padding:2px 0;font-variant-numeric:tabular-nums}
-td.n{text-align:right;color:var(--muted);white-space:nowrap;padding-left:14px;width:1%}
+td{padding:2px 0}
+td.n{text-align:right;color:var(--muted);white-space:nowrap;padding-left:14px;width:1%;font:12px var(--mono)}
 td.p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0;width:100%}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
 .split div{display:flex;justify-content:space-between}
+.split div span:last-child{font-family:var(--mono);font-size:12px}
 /* health */
-#health.warn{border-color:rgba(242,193,78,.55)}#health.crit{border-color:rgba(255,107,107,.7);background:rgba(255,107,107,.08)}
-#hstate{display:flex;align-items:center;gap:8px;font-weight:600}
-.hdot{width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none}
-.hdot.warn{background:var(--warn)}.hdot.crit{background:var(--hot)}
+#health.warn{border-color:#8A5F1C;box-shadow:0 0 16px #FFB54722}
+#health.crit{border-color:var(--hot);background:#190A10;box-shadow:0 0 18px #FF4D5E33}
+#hstate{display:flex;align-items:center;gap:8px;font:600 14px var(--head);letter-spacing:.5px}
+.hdot{width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none;box-shadow:0 0 8px var(--ok)}
+.hdot.warn{background:var(--warn);box-shadow:0 0 8px var(--warn)}.hdot.crit{background:var(--hot);box-shadow:0 0 8px var(--hot)}
 .hline{display:flex;align-items:baseline;gap:8px;margin-top:5px}
 .hline .hdot{position:relative;top:-1px}
 .hline span.t{flex:1;min-width:0}
-.hline span.w{color:var(--muted);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hline span.w{color:var(--muted);font:12px var(--mono);white-space:nowrap}
 #hnote{margin-top:6px}
 #hevents{margin-top:7px;padding-top:6px;border-top:1px solid var(--line)}
 #hevents div{display:flex;gap:8px;color:var(--muted);font-size:12px}
-#hevents div span:first-child{font-variant-numeric:tabular-nums;flex:none}
+#hevents div span:first-child{font-family:var(--mono);flex:none}
 #htest{padding:1px 8px;font-size:11px;border-radius:999px}
-/* discord */
+/* jarvis */
+#jarvis .jhead{display:flex;align-items:center;gap:12px}
+#jtext{font:600 14px var(--head);letter-spacing:.5px}
+#jsub{color:var(--muted);font-size:12px}
+#jacts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+#jacts button{flex:1;padding:6px 8px}
+#jmsg{min-height:16px;margin-top:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)}.dot.warn{background:var(--warn);box-shadow:0 0 8px var(--warn)}
 .btns{display:flex;gap:6px;flex-wrap:wrap}
-#dsend{display:flex;gap:6px;margin-top:8px}
-#dsend select,#dsend input{font:inherit;color:var(--text);background:rgba(0,0,0,.3);border:1px solid var(--line);
-  border-radius:8px;padding:6px 8px;min-width:0}
-#dsend input{flex:1;user-select:text}
-#dquick{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
-#dquick button{padding:3px 9px;border-radius:999px;font-size:12px}
-#dmsg{min-height:16px;margin-top:6px}
-footer{display:flex;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
-footer .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block;margin-right:5px}
-footer .dot.ok{background:var(--ok)}footer .dot.warn{background:var(--warn)}
+footer{display:flex;gap:10px;align-items:center;padding:8px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;background:var(--panel)}
 footer .right{margin-left:auto}
-kbd{background:var(--bar);border-radius:5px;padding:1px 6px;font:inherit;color:var(--text)}
-#warn{color:var(--warn);padding:0 14px 6px;font-size:12px}
+kbd{background:var(--bar);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font:12px var(--mono);color:var(--text)}
+#warn{color:var(--warn);padding:6px 14px 0;font-size:12px}
 [hidden]{display:none!important}
+/* header buttons (split / merge / lock) */
+header .hb{background:none;border:0;color:var(--muted);cursor:pointer;padding:2px 6px;border-radius:6px;font-size:14px}
+header .hb:hover{background:var(--card);color:var(--text);box-shadow:none}
+#split{margin-left:auto;font-size:12px;border:1px solid var(--line);color:var(--text);padding:3px 9px}
+#split+#close{margin-left:0}
+#wtitle{font:600 12px/1.2 var(--head);letter-spacing:1.4px;text-transform:uppercase;color:var(--accent);text-shadow:0 0 8px #38E1FF44}
+#wbtns{margin-left:auto;display:flex;gap:2px}
+header.locked{cursor:default}
+header.locked #lock{color:var(--accent)}
+/* widget window = the same page showing one section (?section=id) */
+body.widget #panel::after,body.widget footer,body.widget #warn,body.widget #layoutcard{display:none}
+body.widget header{padding:8px 10px 6px}
+body.wclock main{display:none}
+body.widget main>section:not(.sec-match){display:none!important}
+body.widget main{padding:8px 8px}
+body.panelmode #wbtns{display:none}
+body.widget #split{display:none}
+.chk{display:flex;align-items:center;gap:8px;margin:5px 0;cursor:pointer}
+.chk input{accent-color:var(--accent)}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  #panel::after{display:none}
+}
 </style>
 </head>
 <body>
 <div id="panel">
   <header class="pywebview-drag-region" title="Přetáhni myší, dvojklik = zpět ke kraji">
+    <span class="reactor" aria-hidden="true"><i class="r1"></i><i class="r2"></i><i class="r3"></i></span>
+    <span id="wtitle" hidden></span>
     <span id="clock">--:--</span><span id="date"></span>
-    <button id="close" title="Skrýt (Esc)">✕</button>
+    <button id="split" class="hb" title="Každá sekce bude vlastní malé okno, které jde zamknout na místě">Rozdělit na sekce</button>
+    <span id="wbtns">
+      <button id="lock" class="hb" title="Zamknout na tomto místě">🔓</button>
+      <button id="merge" class="hb" title="Spojit do panelu">⧉</button>
+    </span>
+    <button id="close" class="hb" title="Skrýt (Esc)">✕</button>
   </header>
   <div id="warn" hidden></div>
   <main>
-    <section class="card" id="health" hidden>
+    <section class="card" id="health" data-sec="health">
       <h2>Stav hardwaru <span class="right"><button id="htest" title="Ukáže zkušební upozornění">Vyzkoušet upozornění</button></span></h2>
       <div id="hstate"><span class="hdot" id="hdot"></span><span id="htext">Vše v pořádku</span></div>
       <div id="hactive"></div>
@@ -118,7 +176,21 @@ kbd{background:var(--bar);border-radius:5px;padding:1px 6px;font:inherit;color:v
       <div id="hevents" hidden></div>
     </section>
 
-    <section class="card">
+    <section class="card" id="jarvis" data-sec="jarvis" hidden>
+      <h2>Jarvis <span class="right"><span class="dot" id="jdot"></span></span></h2>
+      <div class="jhead">
+        <span class="reactor sm down" id="jreactor" aria-hidden="true"><i class="r1"></i><i class="r2"></i><i class="r3"></i></span>
+        <div><div id="jtext">Jarvis</div><div id="jsub"></div></div>
+      </div>
+      <div id="jacts">
+        <button id="jpower" title="Zapne Jarvise (plný režim), nebo ho vypne (uvolní GPU)">Zapnout</button>
+        <button id="jmute" title="Ztlumí / zapne mikrofon Jarvise">Ztlumit mikrofon</button>
+        <button id="jopen" title="Spustí okno aplikace Jarvis" hidden>Otevřít Jarvise</button>
+      </div>
+      <div id="jmsg" class="small muted"></div>
+    </section>
+
+    <section class="card" data-sec="media">
       <h2>Přehrávání <span class="right muted" id="mapp"></span></h2>
       <div id="media">
         <div id="thumb">♪</div>
@@ -141,7 +213,7 @@ kbd{background:var(--bar);border-radius:5px;padding:1px 6px;font:inherit;color:v
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" data-sec="sensors">
       <h2>Procesor <span class="right muted" id="cpufreq"></span></h2>
       <div class="big"><b id="cpupct">–</b><span class="muted">%</span>
         <div class="chips"><span class="chip" id="cputemp" title="">– °C</span><span class="chip" id="cpupow" hidden></span></div></div>
@@ -150,13 +222,13 @@ kbd{background:var(--bar);border-radius:5px;padding:1px 6px;font:inherit;color:v
       <div class="row"><span class="label">RAM</span><div class="bar"><i id="rambar"></i></div><span class="value" id="ramval">–</span></div>
     </section>
 
-    <section class="card">
+    <section class="card" data-sec="sensors">
       <h2>Grafika</h2>
       <div id="gpus"><div class="muted">Načítám…</div></div>
       <canvas class="spark" id="gpuspark"></canvas>
     </section>
 
-    <section class="card">
+    <section class="card" data-sec="sensors">
       <h2>Síť a disk</h2>
       <div class="split">
         <div><span class="muted">↓ stahování</span><span id="netdown">–</span></div>
@@ -167,31 +239,18 @@ kbd{background:var(--bar);border-radius:5px;padding:1px 6px;font:inherit;color:v
       <div id="temps" class="split" style="margin-top:8px" hidden></div>
     </section>
 
-    <section class="card" id="topcard">
+    <section class="card" id="topcard" data-sec="sensors">
       <h2>Nejvytíženější programy</h2>
       <table id="top"></table>
     </section>
 
-    <section class="card">
-      <h2>Discord <span class="right muted" id="dstate"></span></h2>
-      <div class="btns">
-        <button id="dopen" title="Přepne do Discordu a otevře rychlé přepínání (Ctrl+K)">Otevřít a hledat chat</button>
-        <button id="dmute" hidden>🎙 Ztlumit</button>
-        <button id="ddeaf" hidden>🎧 Ohluchnout</button>
-      </div>
-      <div id="dsend" hidden>
-        <select id="dchan"></select>
-        <input id="dtext" maxlength="2000" placeholder="Rychlá zpráva…">
-        <button id="dgo" class="primary">Poslat</button>
-      </div>
-      <div id="dquick" hidden></div>
-      <div id="dhint" class="muted small" style="margin-top:8px" hidden>
-        Rychlé zprávy do kanálu: přidej webhook do <b>config.local.toml</b> (návod v README).</div>
-      <div id="dmsg" class="small muted"></div>
+    <section class="card" id="layoutcard">
+      <h2>Rozložení</h2>
+      <div class="muted small">Sekce zobrazené v režimu sekcí (tlačítko „Rozdělit na sekce“ nahoře):</div>
+      <div id="lchecks"></div>
     </section>
   </main>
   <footer>
-    <span id="jarvis" hidden><span class="dot" id="jdot"></span><span id="jtext">Jarvis</span></span>
     <button id="quit" title="Ukončit overlay (zkratka pak přestane fungovat)" style="padding:1px 7px;font-size:12px">⏻</button>
     <span class="right"><kbd id="hk">…</kbd> zobrazit / skrýt · <kbd>Esc</kbd></span>
   </footer>
@@ -199,6 +258,7 @@ kbd{background:var(--bar);border-radius:5px;padding:1px 6px;font:inherit;color:v
 <script>
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
+var SECTION = new URLSearchParams(location.search).get("section"), locked = false;
 var cfg = null, shown = true, timer = null, volBusy = 0, lastThumb = null;
 
 function fmtRate(b) {
@@ -213,7 +273,10 @@ function fmtTime(s) {
 }
 function gb(mb) { return (mb / 1024).toFixed(1); }
 function tempClass(t) { return t >= 85 ? "chip hot" : t >= 70 ? "chip warn" : "chip"; }
-function barColor(el, pct) { el.style.width = Math.max(0, Math.min(100, pct)) + "%"; el.style.background = pct >= 90 ? "var(--hot)" : pct >= 75 ? "var(--warn)" : "var(--accent)"; }
+function barColor(el, pct) {
+  var c = pct >= 90 ? "var(--hot)" : pct >= 75 ? "var(--warn)" : "var(--accent)";
+  el.style.width = Math.max(0, Math.min(100, pct)) + "%"; el.style.background = c; el.style.setProperty("--g", c);
+}
 
 function spark(canvas, data, color) {
   var dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
@@ -261,7 +324,7 @@ function renderSensors(s) {
   barColor($("rambar"), s.ram.percent);
   $("ramval").textContent = s.ram.used_gb + " / " + s.ram.total_gb + " GB";
   var h = s.history || {};
-  spark($("cpuspark"), h.cpu, "#5b9dff"); spark($("gpuspark"), h.gpu, "#5fd38d");
+  spark($("cpuspark"), h.cpu, "#38E1FF"); spark($("gpuspark"), h.gpu, "#3DDC97");
 
   var box = $("gpus"), gpus = s.gpus || [];
   if (box.children.length !== gpus.length || box.dataset.names !== gpus.map(function (g) { return g.name; }).join("|")) {
@@ -306,8 +369,15 @@ function renderSensors(s) {
 
 function clock(t) { var d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
 function renderHealth(h) {
-  var card = $("health"); card.hidden = !h; if (!h) return;
-  card.className = "card" + (h.status === "ok" ? "" : " " + h.status);
+  // classList, not className: a widget finds its card by the class "sec-match" (className = ... removed it and the
+  // card vanished: "Stav hardwaru" showed nothing in the section mode). The card is always visible.
+  var card = $("health"); card.hidden = false;
+  card.classList.remove("warn", "crit");
+  if (!h) {
+    $("hdot").className = "hdot"; $("htext").textContent = "Hlídání hardwaru je vypnuté";
+    $("hactive").textContent = ""; $("hnote").textContent = "V config.toml je [alerts] enabled = false."; $("hevents").hidden = true; return;
+  }
+  if (h.status !== "ok") card.classList.add(h.status);
   $("hdot").className = "hdot" + (h.status === "ok" ? "" : " " + h.status);
   var n = h.active.length;
   $("htext").textContent = h.status === "ok" ? "Vše v pořádku" : h.status === "crit" ? "Kritický stav" : (n === 1 ? "1 upozornění" : n + " upozornění");
@@ -317,7 +387,7 @@ function renderHealth(h) {
     d.className = "hline"; dot.className = "hdot " + a.level; t.className = "t"; t.textContent = a.text; w.className = "w"; w.textContent = "od " + clock(a.since);
     d.appendChild(dot); d.appendChild(t); d.appendChild(w); box.appendChild(d);
   });
-  var note = h.watched.length ? "Hlídám: " + h.watched.join(", ") + "." : "Zatím nemám co hlídat.";
+  var note = h.watched.length ? "Hlídám: " + h.watched.join(", ") + "." : "Čekám na první měření…";
   if (h.missing.length) note += " Nehlídám: " + h.missing.join(", ") + " (HWiNFO neběží nebo nesdílí hodnoty – viz README).";
   $("hnote").textContent = note;
   var ev = $("hevents"); ev.hidden = !h.events.length; ev.textContent = "";
@@ -329,60 +399,133 @@ function renderHealth(h) {
 
 function renderRest(s) {
   $("clock").textContent = s.time || "--:--"; $("date").textContent = s.date || "";
-  $("dstate").textContent = s.discord_running ? "běží" : "neběží"; $("dopen").disabled = !s.discord_running;
   var j = s.jarvis, box = $("jarvis"); box.hidden = !(cfg && cfg.jarvis);
   if (j) {
-    var names = { full: "plný režim", game: "herní režim", off: "vypnuto" };
-    $("jdot").className = "dot" + (j.running ? (j.llm_ok || j.mode === "off" ? " ok" : " warn") : "");
-    $("jtext").textContent = j.running ? "Jarvis: " + (j.switching ? "přepíná…" : (names[j.mode] || j.mode || "běží")) : "Jarvis neběží";
+    var names = { full: "Plný režim", game: "Herní režim", off: "Vypnuto" };
+    var up = !!j.running, good = up && (j.llm_ok || j.mode === "off");
+    $("jdot").className = "dot" + (up ? (good ? " ok" : " warn") : "");
+    $("jreactor").className = "reactor sm" + (!up ? " down" : j.mode === "off" ? " off" : good ? "" : " warn");
+    $("jtext").textContent = up ? (j.switching ? "Přepíná…" : (names[j.mode] || "Běží")) : "Jarvis neběží";
+    $("jsub").textContent = !up ? "Nic neodpovídá na 127.0.0.1:8765." : j.switching ? "Čekej, načítá se model." :
+      (j.llm_ok ? "Model připraven" : j.mode === "off" ? "GPU je volná" : "Model se ještě nenačetl") + (j.vision ? " · zrak zapnut" : "");
+    var pw = $("jpower"); pw.textContent = j.mode === "off" ? "Zapnout" : "Vypnout"; pw.className = up && j.mode !== "off" ? "on" : "";
+    pw.disabled = !up || !!j.switching;
+    jmuted = up ? j.muted : null;
+    $("jmute").disabled = !up || typeof j.muted !== "boolean";
+    $("jmute").textContent = j.muted === true ? "Mikrofon ztlumen – zapnout" : "Mikrofon zapnut – ztlumit";
+    $("jmute").className = j.muted === true ? "on" : "";
+    $("jopen").hidden = !(cfg && cfg.jarvis_app) || up;
   }
 }
 
 async function tick() {
   if (!shown || !window.pywebview) return;
-  try { var s = await pywebview.api.snapshot(); renderMedia(s.media, s.volume); renderSensors(s.sensors); renderHealth(s.health); renderRest(s); }
+  try { var s = await pywebview.api.snapshot(); renderMedia(s.media, s.volume); renderSensors(s.sensors); renderHealth(s.health); renderRest(s); scheduleFit(); }
   catch (e) { /* window closing */ }
 }
-function say(msg, ok) { var m = $("dmsg"); m.textContent = msg || ""; m.style.color = ok ? "var(--ok)" : "var(--warn)"; if (msg) setTimeout(function () { if (m.textContent === msg) m.textContent = ""; }, 5000); }
-async function sendDiscord(text) {
-  text = (text || "").trim(); if (!text) return;
-  $("dgo").disabled = true;
-  try { var r = await pywebview.api.discord_send($("dchan").value, text); say(r.message, r.ok); if (r.ok) $("dtext").value = ""; }
-  finally { $("dgo").disabled = false; }
+async function jcmd(kind, value) {
+  var m = $("jmsg");
+  try {
+    var r = kind === "power" ? await pywebview.api.jarvis_power() : await pywebview.api.jarvis_command(kind, value === undefined ? null : value);
+    m.textContent = r.ok ? "Odesláno." : r.message; m.style.color = r.ok ? "var(--ok)" : "var(--warn)";
+  } catch (e) { m.textContent = "Příkaz se nepodařilo odeslat."; m.style.color = "var(--warn)"; }
+  setTimeout(function () { m.textContent = ""; }, 4000);
+  setTimeout(tick, 600);
 }
+// --- fit the window to its content (never a scrollbar): measure the natural height, ask the backend to resize
+var fitTimer = null, fitLast = 0;
+function contentHeight() {
+  var panel = $("panel"), cs = getComputedStyle(panel), h = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+  Array.prototype.forEach.call(panel.children, function (c) {
+    if (c.tagName !== "MAIN") { h += c.getBoundingClientRect().height; return; }
+    if (getComputedStyle(c).display === "none") return;
+    var ms = getComputedStyle(c), n = 0;
+    h += parseFloat(ms.paddingTop) + parseFloat(ms.paddingBottom);
+    Array.prototype.forEach.call(c.children, function (k) {
+      var kh = k.getBoundingClientRect().height; if (kh > 0) { h += kh; n++; }
+    });
+    if (n > 1) h += (n - 1) * (parseFloat(ms.rowGap) || 0);
+  });
+  return h;
+}
+function scheduleFit() { if (!fitTimer && shown) fitTimer = setTimeout(doFit, 300); }
+async function doFit() {
+  fitTimer = null; if (!shown) return;
+  var dpr = window.devicePixelRatio || 1, px = Math.ceil(contentHeight() * dpr);
+  if (!(px > 0) || Math.abs(px - fitLast) <= Math.ceil(3 * dpr)) return;
+  fitLast = px;
+  try { await pywebview.api.fit(px); } catch (e) { fitLast = 0; }
+}
+window.addEventListener("resize", function () { scheduleFit(); });
 
+function setLocked(b) {
+  locked = !!b;
+  var h = document.querySelector("header");
+  h.classList.toggle("pywebview-drag-region", !locked);  // a locked widget has no drag region: it cannot be moved
+  h.classList.toggle("locked", locked);
+  h.title = locked ? "Zamčeno na místě" : "Přetáhni myší";
+  $("lock").textContent = locked ? "🔒" : "🔓";
+  $("lock").title = locked ? "Odemknout (půjde přesunout)" : "Zamknout na tomto místě";
+}
+window.setLocked = setLocked;
+function renderLayout(info) {
+  var box = $("lchecks"); box.textContent = "";
+  info.sections.forEach(function (s) {
+    var l = document.createElement("label"), c = document.createElement("input"), t = document.createElement("span");
+    l.className = "chk"; c.type = "checkbox"; c.checked = s.enabled; t.textContent = s.title;
+    c.onchange = async function () { var r = await pywebview.api.section_enable(s.id, c.checked); if (r.sections) renderLayout(r); };
+    l.appendChild(c); l.appendChild(t); box.appendChild(l);
+  });
+}
 async function start() {
-  cfg = await pywebview.api.init();
+  // a widget window learns its section from its own API (a "?section=" in a file:// URL is not found by WebView2)
+  if (!SECTION && pywebview.api.my_section) { try { SECTION = (await pywebview.api.my_section()) || null; } catch (e) { SECTION = null; } }
+  cfg = await pywebview.api.init(SECTION);
+  if (cfg.error) { document.body.className = ""; document.body.textContent = "Neznámá sekce."; document.body.style.color = "#FFB547"; return; }
+  if (SECTION) {
+    document.body.classList.add("widget");
+    document.querySelectorAll('main>section[data-sec="' + SECTION + '"]').forEach(function (e) { e.classList.add("sec-match"); });
+    var me = cfg.layout.sections.filter(function (s) { return s.id === SECTION; })[0];
+    if (SECTION === "clock") document.body.classList.add("wclock");
+    if (SECTION !== "clock") {
+      $("wtitle").hidden = false; $("wtitle").textContent = me ? me.title : SECTION;
+      $("clock").hidden = true; $("date").hidden = true; document.querySelector(".reactor").hidden = true;
+    }
+    setLocked(me ? me.locked : false);
+    $("close").title = "Zavřít tento widget";
+  } else {
+    document.body.classList.add("panelmode"); renderLayout(cfg.layout);
+  }
   $("hk").textContent = cfg.hotkey;
   if (cfg.hotkeys_failed.length) { $("warn").hidden = false; $("warn").textContent = "Zkratku " + cfg.hotkey + " používá jiná aplikace – změň ji v config.toml ([hotkeys] toggle)."; }
   $("htest").hidden = !cfg.banner;
-  var d = cfg.discord;
-  $("dmute").hidden = !d.mute; $("ddeaf").hidden = !d.deafen;
-  var has = d.webhooks.length > 0; $("dsend").hidden = !has; $("dquick").hidden = !has || !d.quick.length; $("dhint").hidden = has;
-  d.webhooks.forEach(function (n) { var o = document.createElement("option"); o.value = n; o.textContent = "#" + n; $("dchan").appendChild(o); });
-  d.quick.forEach(function (q) { var b = document.createElement("button"); b.textContent = q; b.onclick = function () { sendDiscord(q); }; $("dquick").appendChild(b); });
   tick(); timer = setInterval(tick, Math.max(500, cfg.interval_ms));
 }
 
-window.onShow = function () { shown = true; tick(); };
+window.onShow = function () { shown = true; fitLast = 0; document.body.classList.remove("paused"); tick(); };
+window.onHide = function () { shown = false; document.body.classList.add("paused"); };
+$("lock").onclick = async function () { if (!SECTION) return; var r = await pywebview.api.section_lock(SECTION, !locked); if (r.ok) setLocked(r.locked); };
+$("split").onclick = function () { pywebview.api.layout_mode("sections"); };
+$("merge").onclick = function () { pywebview.api.layout_mode("panel"); };
+$("jpower").onclick = function () { jcmd("power"); };
+var jmuted = null;
+$("jmute").onclick = function () { if (typeof jmuted === "boolean") jcmd("mute", !jmuted); };
+$("jopen").onclick = async function () { var r = await pywebview.api.jarvis_open(); var m = $("jmsg"); m.textContent = r.ok ? "Spouštím…" : r.message; m.style.color = r.ok ? "var(--ok)" : "var(--warn)"; setTimeout(function () { m.textContent = ""; }, 4000); };
 // The header is a pywebview drag region; the close button must not start a drag, a double click docks the panel again.
-$("close").addEventListener("mousedown", function (e) { e.stopPropagation(); });
+["close", "lock", "split", "merge"].forEach(function (id) { $(id).addEventListener("mousedown", function (e) { e.stopPropagation(); }); });
 document.querySelector("header").addEventListener("dblclick", function (e) {
-  if (!e.target.closest("button")) pywebview.api.reset_position();
+  if (!SECTION && !e.target.closest("button")) pywebview.api.reset_position();
 });
-function hide() { shown = false; pywebview.api.hide(); }
-$("close").onclick = hide;
+function hide() { shown = false; document.body.classList.add("paused"); pywebview.api.hide(); }
+// ✕ in a widget closes only that widget until the next showing (the layout is untouched; the last one closed hides the
+// whole overlay); in the single panel it hides the overlay. Esc / the hotkey hide everything.
+$("close").onclick = function () { if (SECTION) { shown = false; document.body.classList.add("paused"); pywebview.api.close_section(); } else hide(); };
 $("quit").onclick = function () { if (this.dataset.sure) { pywebview.api.quit(); return; } this.dataset.sure = "1"; this.textContent = "Opravdu ukončit?"; var b = this; setTimeout(function () { b.dataset.sure = ""; b.textContent = "⏻"; }, 3000); };
 document.addEventListener("keydown", function (e) { if (e.key === "Escape") hide(); if (e.key === " " && e.target.tagName !== "INPUT" && e.target.tagName !== "BUTTON") { e.preventDefault(); $("play").click(); } });
 ["prev", "play", "next"].forEach(function (id) { $(id).onclick = async function () { await pywebview.api.media(id === "play" ? "play_pause" : id); setTimeout(tick, 250); }; });
 $("vol").oninput = function () { volBusy = Date.now() + 1500; $("volval").textContent = this.value + " %"; pywebview.api.volume(Number(this.value)); };
 $("volmute").onclick = async function () { volBusy = 0; await pywebview.api.mute(!this.dataset.muted); tick(); };
 $("htest").onclick = function () { pywebview.api.alert_test(); };
-$("dopen").onclick = async function () { shown = false; var r = await pywebview.api.discord_open(); if (!r.ok) { shown = true; say(r.message, false); } };
-$("dmute").onclick = async function () { var r = await pywebview.api.discord_key("mute"); if (!r.ok) say(r.message, false); };
-$("ddeaf").onclick = async function () { var r = await pywebview.api.discord_key("deafen"); if (!r.ok) say(r.message, false); };
-$("dgo").onclick = function () { sendDiscord($("dtext").value); };
-$("dtext").addEventListener("keydown", function (e) { if (e.key === "Enter") sendDiscord(this.value); e.stopPropagation(); if (e.key === "Escape") hide(); });
 window.addEventListener("pywebviewready", start);
 </script>
 </body>

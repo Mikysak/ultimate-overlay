@@ -48,6 +48,34 @@ def virtual_bounds() -> Rect:  # pragma: no cover - Windows only
     return x, y, x + w, y + h
 
 
+def monitor_work_areas() -> list[Rect]:  # pragma: no cover - Windows only
+    """Work areas (without taskbars) of all monitors connected right now."""
+    import ctypes
+    from ctypes import wintypes
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    u = ctypes.WinDLL("user32")
+    out: list[Rect] = []
+    proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(wintypes.RECT),
+                                wintypes.LPARAM)
+
+    def cb(hmon, _hdc, _rect, _lparam):
+        info = MONITORINFO()
+        info.cbSize = ctypes.sizeof(MONITORINFO)
+        if u.GetMonitorInfoW(ctypes.c_void_p(hmon), ctypes.byref(info)):
+            r = info.rcWork
+            out.append((r.left, r.top, r.right, r.bottom))
+        return True
+
+    u.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(MONITORINFO)]
+    u.EnumDisplayMonitors.argtypes = [ctypes.c_void_p, ctypes.c_void_p, proc_t, wintypes.LPARAM]
+    u.EnumDisplayMonitors(None, None, proc_t(cb), 0)
+    return out
+
+
 def find_window(title: str) -> int:  # pragma: no cover - Windows only
     return int(_u32().FindWindowW(None, title) or 0)
 
@@ -68,3 +96,146 @@ def place_window(hwnd: int, x: int, y: int, w: int, h: int) -> bool:  # pragma: 
 
     # SWP_NOZORDER | SWP_NOACTIVATE
     return bool(_u32().SetWindowPos(ctypes.c_void_p(hwnd), None, x, y, w, h, 0x0004 | 0x0010))
+
+
+WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = 0x80, 0x40000
+
+
+def toolwindow_style(ex: int) -> int:
+    """Extended style of a window without a taskbar button and without an Alt+Tab entry."""
+    return (int(ex) | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW
+
+
+def hide_from_taskbar(hwnd: int) -> bool:  # pragma: no cover - Windows only
+    """The overlay runs in the background: no taskbar button, no Alt+Tab entry (user's decision 4. 12. 2026). Takes
+    effect at the next show of a hidden window (the widgets are always hidden before they are shown)."""
+    if not hwnd:
+        return False
+    import ctypes
+
+    u = _u32()
+    u.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    u.GetWindowLongW.restype = ctypes.c_long
+    u.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+    u.SetWindowLongW.restype = ctypes.c_long
+    ex = u.GetWindowLongW(ctypes.c_void_p(hwnd), -20)  # GWL_EXSTYLE
+    new = toolwindow_style(ex & 0xFFFFFFFF)
+    if new != ex & 0xFFFFFFFF:
+        u.SetWindowLongW(ctypes.c_void_p(hwnd), -20, ctypes.c_long(new - (1 << 32) if new >= 1 << 31 else new).value)
+    return True
+
+
+def round_window(hwnd: int, border: int = 0x00806F1F) -> bool:  # pragma: no cover - Windows only
+    """Windows 11 rounds the frameless window itself (DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND, 8 px) and draws
+    a 1 px HUD border (COLORREF 0x00BBGGRR of #1F6F80). WinForms only fakes the transparency: under the page's rounded
+    corners its white back colour showed (4. 12. 2026). False on Windows 10 / no window."""
+    if not hwnd:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    ok = False
+    for attr, value in ((33, 2), (34, border)):
+        v = ctypes.c_int(value)
+        try:
+            ok = ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), attr, ctypes.byref(v), 4) == 0 or ok
+        except Exception:  # noqa: BLE001
+            pass
+    return ok
+
+
+# --- click-through while a game is in the foreground
+WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_NOACTIVATE = 0x80000, 0x20, 0x08000000
+SHELL_CLASSES = frozenset({"Progman", "WorkerW", "Shell_TrayWnd"})
+
+
+def is_game_window(rect: Rect | None, monitor: Rect | None, class_name: str, pid: int, own_pid: int) -> bool:
+    """A foreground window that covers its whole monitor (fullscreen / borderless), is not the desktop or the shell
+    and does not belong to the overlay itself."""
+    if rect is None or monitor is None or pid == own_pid or class_name in SHELL_CLASSES:
+        return False
+    return tuple(rect) == tuple(monitor)
+
+
+def click_through_style(ex: int) -> tuple[int, bool]:
+    """(new extended style, window was already layered). The caller sets LWA_ALPHA only for a window that was not."""
+    ex = int(ex) & 0xFFFFFFFF
+    new = ex | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE
+    return toolwindow_style(new), bool(ex & WS_EX_LAYERED)
+
+
+def restore_style(original: int) -> int:
+    """The remembered style, still without a taskbar button."""
+    return toolwindow_style(int(original) & 0xFFFFFFFF)
+
+
+def foreground_info() -> tuple[Rect | None, Rect | None, str, int]:  # pragma: no cover - Windows only
+    """(window rect, rect of its monitor, class name, process id) of the foreground window; Nones when there is none."""
+    import ctypes
+    from ctypes import wintypes
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    u = ctypes.WinDLL("user32")
+    u.GetForegroundWindow.restype = ctypes.c_void_p
+    u.MonitorFromWindow.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    u.MonitorFromWindow.restype = ctypes.c_void_p
+    u.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(MONITORINFO)]
+    u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
+    u.GetClassNameW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR, ctypes.c_int]
+    u.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+    hwnd = u.GetForegroundWindow()
+    if not hwnd:
+        return None, None, "", 0
+    rect = wintypes.RECT()
+    wrect = (rect.left, rect.top, rect.right, rect.bottom) if u.GetWindowRect(hwnd, ctypes.byref(rect)) else None
+    mrect = None
+    hmon = u.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+    info = MONITORINFO()
+    info.cbSize = ctypes.sizeof(MONITORINFO)
+    if hmon and u.GetMonitorInfoW(hmon, ctypes.byref(info)):
+        m = info.rcMonitor
+        mrect = (m.left, m.top, m.right, m.bottom)
+    buf = ctypes.create_unicode_buffer(256)
+    u.GetClassNameW(hwnd, buf, 256)
+    pid = wintypes.DWORD(0)
+    u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return wrect, mrect, buf.value, int(pid.value)
+
+
+def set_click_through(hwnd: int, on: bool, remembered: dict[int, int]) -> bool:  # pragma: no cover - Windows only
+    """Switch one window. ON: remember its style (first time only) and add LAYERED|TRANSPARENT|NOACTIVATE; the layered
+    attributes are set (LWA_ALPHA 255) only for a window that was not layered - a colour-key layered window must keep
+    its own. OFF: restore the remembered style."""
+    if not hwnd:
+        return False
+    import ctypes
+
+    u = _u32()
+    u.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    u.GetWindowLongW.restype = ctypes.c_long
+    u.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+    u.SetWindowLongW.restype = ctypes.c_long
+    u.SetLayeredWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_ubyte, ctypes.c_uint32]
+    h = ctypes.c_void_p(hwnd)
+
+    def put(value: int) -> None:
+        u.SetWindowLongW(h, -20, ctypes.c_long(value - (1 << 32) if value >= 1 << 31 else value).value)
+        # SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED: apply the new style
+        u.SetWindowPos(h, None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
+
+    current = u.GetWindowLongW(h, -20) & 0xFFFFFFFF
+    if on:
+        if hwnd not in remembered:
+            remembered[hwnd] = current
+        new, was_layered = click_through_style(current)
+        if new != current:
+            put(new)
+        if not (remembered[hwnd] & WS_EX_LAYERED) and not was_layered:
+            u.SetLayeredWindowAttributes(h, 0, 255, 0x2)  # LWA_ALPHA
+        return True
+    if hwnd in remembered:
+        put(restore_style(remembered.pop(hwnd)))
+    return True

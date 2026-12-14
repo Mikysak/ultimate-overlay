@@ -44,6 +44,19 @@ def test_route_codes():
     assert "Access-Control-Allow-Origin" not in status_server.route("GET", "/status", "localhost", prov)[2]
 
 
+def test_show_route_needs_post_loopback_and_the_header():
+    prov = lambda: {"ok": True}  # noqa: E731
+    shown = []
+    show = lambda: shown.append(1)  # noqa: E731
+    hdr = {status_server.SHOW_HEADER: "show"}
+    assert status_server.route("POST", "/show", "127.0.0.1:8766", prov, show, hdr)[0] == 204 and shown == [1]
+    assert status_server.route("GET", "/show", "127.0.0.1:8766", prov, show, hdr)[0] == 405
+    assert status_server.route("POST", "/show", "evil.com", prov, show, hdr)[0] == 403
+    assert status_server.route("POST", "/show", "localhost", prov, show, {})[0] == 403  # a web page cannot add it
+    assert status_server.route("POST", "/show", "localhost", prov, None, hdr)[0] == 404
+    assert shown == [1]
+
+
 def test_server_serves_status_on_free_port():
     srv = status_server.StatusServer(0, lambda: {"ok": True, "sensors": {"cpu": {"percent": 1}}})
     assert srv.start()
@@ -85,6 +98,17 @@ def test_phone_select_by_level_and_kind():
     events = [ev("warn", "a"), ev("crit", "b"), ev("crit", "c", "cleared"), ev("crit", "d", "reminder")]
     assert [e["text"] for e in phone.select(events, "crit")] == ["b", "d"]
     assert [e["text"] for e in phone.select(events, "warn")] == ["a", "b", "d"]
+
+
+def test_phone_sends_only_temperatures_by_default():
+    def e(key, text):
+        return {"kind": "raised", "level": "crit", "text": text, "key": key, "t": 0}
+    events = [e("ram", "RAM 98 %"), e("gpu.RTX 5070.vram", "VRAM"), e("cpu.power", "příkon"),
+              e("cpu.temp", "CPU 96 °C"), e("gpu.RTX 5070.temp", "GPU 91 °C"), e("gpu.RTX 5070.hotspot", "hotspot"),
+              e("temp.Drive", "disk"), e("gpu.RTX 5070.throttle", "zpomalení kvůli teplotě")]
+    assert [x["text"] for x in phone.select(events, "crit")] == [
+        "CPU 96 °C", "GPU 91 °C", "hotspot", "disk", "zpomalení kvůli teplotě"]
+    assert len(phone.select(events, "crit", temps_only=False)) == len(events)
 
 
 def test_phone_payload():
@@ -154,3 +178,12 @@ def test_drive_controller_limits():
     assert level_of(collect(s, AlertsConfig())[0][0]) == WARN
     s["temps"][0]["temp_c"] = 96
     assert level_of(collect(s, AlertsConfig())[0][0]) == CRIT
+
+
+def test_banner_only_for_temperatures():
+    from ultimate_overlay.app import banner_alerts
+    alerts = [{"key": "ram", "text": "RAM 96 %"}, {"key": "gpu.RTX 5070.vram", "text": "VRAM 97 %"},
+              {"key": "gpu.RTX 5070.temp", "text": "GPU 88 °C"}]
+    assert [a["text"] for a in banner_alerts(alerts, True)] == ["GPU 88 °C"]
+    assert banner_alerts(alerts[:2], True) == []          # only fill alerts: no banner at all
+    assert len(banner_alerts(alerts, False)) == 3

@@ -22,10 +22,23 @@ def allowed_url(url: str) -> bool:
     return url.startswith(("http://127.0.0.1", "http://localhost"))
 
 
-def select(events: list[dict], phone_level: str) -> list[dict]:
-    """Events worth sending: new or reminded alerts at or above `phone_level` ("crit" | "warn")."""
+_NOT_TEMP_KEYS = ("ram",)                       # how full the memory is
+_NOT_TEMP_SUFFIXES = (".vram", ".power")        # VRAM fill, power draw
+
+
+def is_temperature(key: str) -> bool:
+    """Temperature alerts (CPU / GPU / hotspot / disks / board, fan stopped while hot, thermal throttling) – not how
+    full RAM / VRAM is and not the power draw (4. 12. 2026: the user wants only critical temperatures in Jarvis)."""
+    key = str(key or "")
+    return key not in _NOT_TEMP_KEYS and not key.endswith(_NOT_TEMP_SUFFIXES)
+
+
+def select(events: list[dict], phone_level: str, temps_only: bool = True) -> list[dict]:
+    """Events worth sending: new or reminded alerts at or above `phone_level` ("crit" | "warn"); with `temps_only`
+    only temperature alerts."""
     wanted = {"crit"} if phone_level == "crit" else {"crit", "warn"}
-    return [e for e in events if e.get("kind") in ("raised", "reminder") and e.get("level") in wanted]
+    return [e for e in events if e.get("kind") in ("raised", "reminder") and e.get("level") in wanted
+            and (not temps_only or is_temperature(e.get("key", "")))]
 
 
 def payload(events: list[dict]) -> dict[str, Any] | None:
@@ -60,9 +73,9 @@ def send(url: str, data: dict[str, Any], opener: Callable[..., Any] | None = Non
 
 
 def notify_events(events: list[dict], url: str, phone_level: str, opener: Callable[..., Any] | None = None,
-                  spawn: Callable[[Callable[[], Any]], Any] | None = None) -> bool:
+                  spawn: Callable[[Callable[[], Any]], Any] | None = None, temps_only: bool = True) -> bool:
     """Decide and send (in its own thread unless `spawn` says otherwise). True when something was dispatched."""
-    data = payload(select(events, phone_level))
+    data = payload(select(events, phone_level, temps_only))
     if data is None or not allowed_url(url):
         return False
     job = lambda: send(url, data, opener)  # noqa: E731

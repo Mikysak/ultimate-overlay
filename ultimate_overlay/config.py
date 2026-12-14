@@ -1,9 +1,12 @@
-"""Configuration: dataclasses with defaults <- config.toml <- config.local.toml (git-ignored, for webhook URLs)."""
+"""Configuration: dataclasses with defaults <- config.toml <- config.local.toml (git-ignored, local overrides)."""
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -22,6 +25,14 @@ class WindowConfig:
     side: str = "right"  # "right" | "left" edge of the primary monitor's work area
     margin: int = 12
     start_visible: bool = False
+    click_through_in_game: bool = True  # a game in the foreground: the mouse passes through the overlay
+
+
+@dataclass
+class LayoutConfig:
+    # "panel" = one combined panel, "sections" = every section its own small lockable window.
+    # Switching in the overlay is saved in data/layout.json and wins over this default.
+    mode: str = "panel"
 
 
 @dataclass
@@ -66,6 +77,8 @@ class AlertsConfig:
     board_temp_crit: float = 105.0
     phone: bool = True  # also send new alerts to the phone through Jarvis (POST /api/notify)
     phone_level: str = "crit"  # "crit" = only critical alerts, "warn" = warnings too
+    phone_temps_only: bool = True  # to Jarvis only temperature alerts, not RAM / VRAM fill or power draw
+    banner_temps_only: bool = True  # the on-screen alert banner only for temperatures (4. 12. 2026, user's wish)
 
 
 @dataclass
@@ -76,30 +89,19 @@ class ServerConfig:
 
 
 @dataclass
-class DiscordConfig:
-    # Key combinations set in Discord -> Settings -> Keybinds (global). Empty = button hidden.
-    mute_keys: str = ""
-    deafen_keys: str = ""
-    quick_switcher_keys: str = "ctrl+k"
-    # name -> webhook URL (https://discord.com/api/webhooks/...). Put real URLs into config.local.toml.
-    webhooks: dict[str, str] = field(default_factory=dict)
-    quick_messages: list[str] = field(default_factory=lambda: ["brb", "gg", "jdu hrát, kdo se přidá?"])
-    username: str = ""  # optional name shown for webhook messages
-
-
-@dataclass
 class JarvisConfig:
     enabled: bool = True  # show the state of the local voice agent when it runs
     url: str = "http://127.0.0.1:8765"
+    app_dir: str = ""  # Jarvis project folder; set = button "Otevřít Jarvise" (runs .venv\Scripts\pythonw.exe -m voice_agent app)
 
 
 @dataclass
 class Config:
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
     window: WindowConfig = field(default_factory=WindowConfig)
+    layout: LayoutConfig = field(default_factory=LayoutConfig)
     sensors: SensorsConfig = field(default_factory=SensorsConfig)
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
-    discord: DiscordConfig = field(default_factory=DiscordConfig)
     jarvis: JarvisConfig = field(default_factory=JarvisConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
 
@@ -132,13 +134,19 @@ def load(path: str | Path | None = None, local: str | Path | None = None) -> Con
     for p in (main, extra):
         if p.is_file():
             with p.open("rb") as f:
-                _merge(cfg, tomli.load(f))
+                data = tomli.load(f)
+            if "discord" in data:  # the Discord section was removed: an old file must still load
+                data.pop("discord")
+                log.info("Sekce [discord] v %s se ignoruje (Discord už overlay nemá).", p.name)
+            _merge(cfg, data)
     if cfg.window.side not in ("right", "left"):
         raise ValueError("window.side musí být 'right' nebo 'left'")
+    if cfg.layout.mode not in ("panel", "sections"):
+        raise ValueError("layout.mode musí být 'panel' nebo 'sections'")
     cfg.sensors.interval_ms = max(250, int(cfg.sensors.interval_ms))
     a = cfg.alerts
     for f in fields(a):
-        if f.name not in ("enabled", "sound", "phone", "phone_level"):
+        if f.name not in ("enabled", "sound", "phone", "phone_level", "phone_temps_only", "banner_temps_only"):
             value = getattr(a, f.name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
                 raise ValueError(f"alerts.{f.name} musí být nezáporné číslo")

@@ -32,11 +32,29 @@ def build_status(sample: dict[str, Any] | None, health: dict | None, now: float 
     return {"ok": True, "time": time.time() if now is None else now, "sensors": sensors, "health": health}
 
 
+SHOW_HEADER = "X-Ultimate-Overlay"  # a custom header: a web page cannot send it without a CORS preflight we never answer
+
+
 def route(method: str, path: str, host: str | None,
-          provider: Callable[[], dict[str, Any]]) -> tuple[int, bytes, dict[str, str]]:
-    """(status code, body, extra headers) for one request; pure apart from `provider`."""
+          provider: Callable[[], dict[str, Any]], on_show: Callable[[], None] | None = None,
+          headers: Any = None) -> tuple[int, bytes, dict[str, str]]:
+    """(status code, body, extra headers) for one request; pure apart from `provider` / `on_show`.
+    POST /show (with the `X-Ultimate-Overlay: show` header) shows the overlay - Jarvis's "open gaming overlay"."""
     if not host_allowed(host):
         return 403, b"", {}
+    if path.split("?", 1)[0] == "/show":
+        if method != "POST":
+            return 405, b"", {"Allow": "POST"}
+        if on_show is None:
+            return 404, b"", {}
+        if str((headers.get(SHOW_HEADER) if headers is not None else "") or "").strip().lower() != "show":
+            return 403, b"", {}
+        try:
+            on_show()
+        except Exception:  # noqa: BLE001
+            log.debug("Zobrazení overlaye selhalo", exc_info=True)
+            return 500, b"", {}
+        return 204, b"", {}
     if method != "GET":
         return 405, b"", {"Allow": "GET"}
     if path.split("?", 1)[0] != "/status":
@@ -54,7 +72,8 @@ class _Handler(BaseHTTPRequestHandler):  # pragma: no cover - exercised by the s
     provider: Callable[[], dict[str, Any]]
 
     def _handle(self) -> None:
-        code, body, headers = route(self.command, self.path, self.headers.get("Host"), self.server.provider)  # type: ignore[attr-defined]
+        code, body, headers = route(self.command, self.path, self.headers.get("Host"), self.server.provider,  # type: ignore[attr-defined]
+                                    getattr(self.server, "on_show", None), self.headers)
         self.send_response(code)
         for k, v in headers.items():
             self.send_header(k, v)
@@ -76,9 +95,11 @@ class _Server(ThreadingHTTPServer):
 class StatusServer:
     """Serves `provider()` as JSON on 127.0.0.1:`port` in a daemon thread. `start()` never raises."""
 
-    def __init__(self, port: int, provider: Callable[[], dict[str, Any]]) -> None:
+    def __init__(self, port: int, provider: Callable[[], dict[str, Any]],
+                 on_show: Callable[[], None] | None = None) -> None:
         self.port = port
         self.provider = provider
+        self.on_show = on_show
         self._httpd: _Server | None = None
 
     def start(self) -> bool:
@@ -89,6 +110,7 @@ class StatusServer:
             return False
         httpd.daemon_threads = True
         httpd.provider = self.provider  # type: ignore[attr-defined]
+        httpd.on_show = self.on_show  # type: ignore[attr-defined]
         self._httpd = httpd
         self.port = httpd.server_address[1]
         threading.Thread(target=httpd.serve_forever, name="status-server", daemon=True).start()

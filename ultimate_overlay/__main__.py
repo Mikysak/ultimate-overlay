@@ -4,12 +4,52 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 import time
+from pathlib import Path
+
+
+_crash_file = None  # kept open for the whole process: faulthandler writes to its file descriptor
+
+
+def install_crash_hooks(crash_path: Path) -> bool:
+    """faulthandler into `crash_path` (append) + log uncaught exceptions of the main and all worker threads."""
+    global _crash_file
+    import faulthandler
+    import threading
+
+    crashlog = logging.getLogger("ultimate_overlay.crash")
+
+    def on_main(exc_type, exc, tb) -> None:
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        crashlog.critical("Neošetřená výjimka v hlavním vlákně", exc_info=(exc_type, exc, tb))
+
+    def on_thread(args) -> None:
+        if args.exc_type is SystemExit:
+            return
+        name = args.thread.name if args.thread else "?"
+        crashlog.critical("Neošetřená výjimka ve vlákně %s", name,
+                          exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+    sys.excepthook = on_main
+    threading.excepthook = on_thread
+    try:
+        crash_path.parent.mkdir(parents=True, exist_ok=True)
+        _crash_file = open(crash_path, "a", encoding="utf-8")  # noqa: SIM115 - must outlive this function
+        _crash_file.write(f"\n--- start {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()} ---\n")
+        _crash_file.flush()
+        faulthandler.enable(file=_crash_file, all_threads=True)
+        return True
+    except OSError:
+        crashlog.warning("crash.log se nepodařilo otevřít", exc_info=True)
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="ultimate_overlay", description="Overlay: média, výkon PC, Discord.")
+    p = argparse.ArgumentParser(prog="ultimate_overlay", description="Overlay: média, výkon PC, stav hardwaru, Jarvis.")
     p.add_argument("--config", default=None, help="cesta ke config.toml (výchozí: vedle balíčku)")
     p.add_argument("--visible", action="store_true", help="po startu overlay rovnou zobrazit")
     p.add_argument("--sample", action="store_true", help="vypsat jeden vzorek snímačů a médií jako JSON a skončit")
@@ -24,9 +64,11 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
                         handlers=handlers or None)
 
-    from .config import load
+    from .config import ROOT, load
 
     cfg = load(a.config)
+    if not a.sample:
+        install_crash_hooks(ROOT / "logs" / "crash.log")
     if a.sample:
         from .media import MediaController, get_volume
         from .sensors import Sampler

@@ -5,3 +5,4 @@ __pycache__/
 logs/
 config.local.toml
 state.json
+data/

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Ultimate Overlay: panel na klávesovou zkratku pro Windows 11 (média, výkon PC, Discord). S uživatelem mluv česky;
+Ultimate Overlay: panel na klávesovou zkratku pro Windows 11 (média, výkon PC, stav hardwaru, Jarvis). S uživatelem mluv česky;
 kód, identifikátory a commit zprávy anglicky. Uživatelská dokumentace je v `README.md`.
 
 ## Příkazy
@@ -18,7 +18,7 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
 ## Architektura
 - `app.py` – `Controller` vlastní okno pywebview (WebView2; frameless, on-top, skryté do zkratky) a rozhoduje, kdy běží
   práce na pozadí. `Api` = metody volané ze stránky (`pywebview.api.*`); stav drží jen v atributech s podtržítkem,
-  protože pywebview prochází veřejné atributy. `StatePoller` (média, hlasitost, Discord, Jarvis) běží **jen když je
+  protože pywebview prochází veřejné atributy. `StatePoller` (média, hlasitost, Jarvis) běží **jen když je
   overlay vidět**. `sensors.Sampler` měří naplno jen viditelný (`Sampler.active`); skrytý bere každých
   `alerts.interval_s` jen `sample_light()` (psutil + NVML + HWiNFO, ~1 ms – bez čítačů PDH a bez seznamu procesů).
   Skrytý overlay nesmí stát znatelný výkon: do lehkého vzorku nepřidávej nic drahého bez změření.
@@ -29,6 +29,11 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   `GET /status` pro Jarvise = poslední vzorek jakéhokoli druhu (`Controller._last_sample`, plný i lehký) + `health_snapshot()`.
   Kontrola `Host` proti DNS rebindingu, žádné CORS, obsazený port jen varování. **Ven nikdy nejdou názvy procesů:**
   `build_status` odstraní `top` a `history`; nový klíč ve vzorku s osobními daty tam nepřidávej. Server jen čeká na požadavky.
+- `jarvis.py` – příkazy pro Jarvise: `Api.jarvis_command(kind, value)` pošle JEDNU textovou zprávu `{"type", "value"}` na
+  `ws://127.0.0.1:<port>/ws` (vlastní stdlib klient: `make_handshake`, `check_accept`, `encode_frame`, bez Origin, timeout 2 s).
+  Jen loopback a jen druhy `mode` (full/game/off), `mute`, `stop`; UI posílá jen zapnout/vypnout; `launch_app` spouští Jarvise jen při nastaveném `[jarvis] app_dir`.
+- `__main__.install_crash_hooks` – `faulthandler` do `logs/crash.log` (soubor drží otevřený po celý běh) + `sys.excepthook`
+  a `threading.excepthook` do logu (po tichém pádu 2. 12. 2026).
 - `phone.py` – nová upozornění (`raised`/`reminder`, úroveň dle `[alerts] phone_level`) se posílají Jarvisovi
   `POST /api/notify` ve vlastním vlákně (timeout 3 s, chyby jen debug log), jen na loopback adresu.
 - `banner.py` + `ui/banner.html` – okno upozornění: druhé okno pywebview, které nebere fokus a propouští kliknutí
@@ -39,6 +44,16 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   (git-ignorováno); ukládá se při `hide()`/`quit()` porovnáním `GetWindowRect` s polohou, kam panel dal `show()`.
   `choose_position` ji použije jen když je lišta na virtuální ploše vidět, jinak přichytí ke kraji. Umístění a změna
   velikosti jdou jedním `SetWindowPos` ve fyzických pixelech před `window.show()` (pywebview `move` násobí DPI znovu).
+- `layout.py` + režim sekcí – čistá logika (`Layout`, `SECTIONS`, `clamp_to_monitors`, `default_flow`, `plan`), soubor
+  `data/layout.json` (git-ignorováno; ne `config.toml`). `[layout] mode = "panel"|"sections"` je jen výchozí, přepnutí
+  za běhu (`Api.layout_mode` → `Controller.switch_mode`) se ukládá do souboru a má přednost. Sekce = `?section=<id>` téže
+  `index.html` (jeden zdroj pravdy); `Api.init(section)` zná jen id z `SECTIONS`, jiné odmítne (`{"error"}`), stejně
+  `section_lock/enable` – nové sekce přidej do `SECTIONS` i jako `data-sec` v HTML. Widgety (`Controller.widgets`, titul
+  `Ultimate Overlay [id]`) se vytvářejí líně při prvním zobrazení v režimu sekcí (mimo obrazovku, po načtení se skryjí a
+  vrátí fokus – stejná past jako u panelu), pak se jen skrývají. Zamčený widget nemá třídu `pywebview-drag-region`
+  (`setLocked` v JS); polohu/velikost nezamčených bere `_remember_widgets` z `GetWindowRect` při skrytí, zamčení a konci.
+  Polohy se při každém zobrazení přitahují na `screen.monitor_work_areas()`. Jeden `StatePoller`; `Api.snapshot` sdílí
+  výsledek mezi okny 300 ms. Hlavní okno panelu se vytváří vždy (je „master“ pywebview).
 - `ui/index.html` – celé UI v jednom souboru, bez CDN. Každou sekundu volá `api.snapshot()` (vrací jen připravená data,
   nic neměří). Data vkládej přes `textContent`, ne `innerHTML` (názvy skladeb jsou cizí text).
 - `media.py` – SMTC přes `winrt` (vlastní asyncio smyčka ve vlákně), hlasitost přes `pycaw` (COM: `CoInitialize`
@@ -54,7 +69,7 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
   HWiNFO chce práva správce (UAC je zapnuté): overlay ho spouští jen přes naplánovanou úlohu z
   `scripts\setup_hwinfo.ps1` (`ensure_running`), nikdy přímo – přímý start by vyvolal dotaz správce. Úloha musí
   mířit na EXE v Program Files (jinak by šlo o díru pro povýšení práv). 12hodinový limit sdílení neobcházet.
-- `hotkeys.py` – `RegisterHotKey` ve vlastním vlákně, `send_keys` pro zkratky Discordu. Výchozí zkratka panelu je
+- `hotkeys.py` – `RegisterHotKey` ve vlastním vlákně, `send_keys` (simulované klávesy, nyní nepoužité). Výchozí zkratka panelu je
   Ctrl+Shift+O (uživatel chtěl vlastní zkratku, se kterou se neotevře nic dalšího; Ctrl+Shift+J patří Jarvisovi).
   Autostart: zástupce ve složce Po spuštění (`scripts\install_autostart.ps1`), na tomto PC nainstalovaný.
 - `config.py` – dataclassy ← `config.toml` ← `config.local.toml` (mimo git); `_merge` odmítá neznámé klíče.
@@ -69,12 +84,12 @@ Python 3.10 (`tomli`), `.venv`. Žádný linter ani build.
 - Výchozí `min_size` okna je (200, 100) – nižší okno potřebuje vlastní `min_size`.
 
 ## Pravidla
-- Discord: žádné čtení/psaní přes token účtu (self-bot, proti pravidlům Discordu). Jen fokus okna, uživatelovy
-  klávesové zkratky a webhooky; `discord.valid_webhook` nesmí pustit jinou adresu než discord.com.
-- Adresy webhooků jsou tajné: patří do `config.local.toml`, nikdy do `config.toml`, logu ani commitů.
+- Discord je z overlaye odstraněný (sekce, `discord.py`, `[discord]`); starý config se sekcí se načte a sekce se přeskočí.
+- **Žádné posuvníky:** `overflow:hidden` všude, okno se přizpůsobí obsahu – stránka změří výšku a zavolá `Api.fit(px)` (`Controller.fit_window`, `layout.fit_rect/clamp_fit`; widget i panel; výška v `data/layout.json`). Nikdy nevracej `overflow:auto`.
+- V `index.html` nikdy nepřepisuj `className` karty sekce (`renderHealth` jednou smazal `sec-match` a widget „Stav hardwaru“ nic neukazoval) – jen `classList`.
+- Karta Jarvis: jedno tlačítko Zapnout/Vypnout (`Api.jarvis_power`, `jarvis.power_target`) + ztlumení mikrofonu.
 - Žádný ovladač v jádře ani spouštění jako správce kvůli snímačům.
 - Upozornění nesmí hráči překážet: žádné braní fokusu, žádné zachytávání kliknutí, žádné okno, které se nedá
   vypnout v `[alerts]`. Výchozí limity nesmí hlásit běžný provoz tohoto PC (RAM bývá kolem 90 %, VRAM kolem 93 %).
-- Okno testuj naostro krátce; uživatel na PC hraje. Simulované klávesy (`send_keys`) jdou do aktivního okna –
-  před odesláním do Discordu ověř, že je v popředí.
+- Okno testuj naostro krátce; uživatel na PC hraje.
 - Na stejném PC běží hlasový agent Jarvis (`F:\Projekt OneForEverything`, port 8765); overlay čte jen jeho `/api/status`.

@@ -1,4 +1,4 @@
-"""Pure logic: hotkeys, config, geometry, media helpers, Discord webhooks, Jarvis status. No GUI, no network."""
+"""Pure logic: hotkeys, config, geometry, media helpers, Jarvis status. No GUI, no network."""
 import io
 import json
 import urllib.error
@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from ultimate_overlay import config as cfgmod
-from ultimate_overlay import discord
 from ultimate_overlay.app import geometry, jarvis_status
 from ultimate_overlay.hotkeys import (MOD_ALT, MOD_CONTROL, MOD_SHIFT, hotkey_label, key_sequence,
                                       parse_hotkey)
@@ -45,13 +44,19 @@ def test_hotkey_label():
 def test_config_defaults_and_local_override(tmp_path):
     main = tmp_path / "config.toml"
     main.write_text('[hotkeys]\ntoggle = "ctrl+alt+u"\n[sensors]\ninterval_ms = 50\n', encoding="utf-8")
-    (tmp_path / "config.local.toml").write_text(
-        '[discord.webhooks]\ngeneral = "https://discord.com/api/webhooks/1/abc"\n', encoding="utf-8")
+    (tmp_path / "config.local.toml").write_text('[window]\nwidth = 500\n', encoding="utf-8")
     cfg = cfgmod.load(main)
     assert cfg.hotkeys.toggle == "ctrl+alt+u"
     assert cfg.sensors.interval_ms == 250  # clamped: never hammer the sensors
-    assert cfg.discord.webhooks == {"general": "https://discord.com/api/webhooks/1/abc"}
-    assert cfg.window.side == "right"
+    assert cfg.window.width == 500 and cfg.window.side == "right"
+
+
+def test_old_config_with_discord_section_still_loads(tmp_path):
+    p = tmp_path / "config.toml"
+    p.write_text('[discord]\nmute_keys = "ctrl+m"\n[discord.webhooks]\ng = "https://x"\n[window]\nwidth = 400\n',
+                 encoding="utf-8")
+    cfg = cfgmod.load(p)
+    assert cfg.window.width == 400 and not hasattr(cfg, "discord")
 
 
 def test_config_rejects_unknown_keys_and_bad_side(tmp_path):
@@ -105,61 +110,6 @@ def test_pick_session_prefers_the_one_that_is_playing():
     assert pick_session([], None, "playing") is None
 
 
-# --- discord ---------------------------------------------------------------------------------------
-
-@pytest.mark.parametrize("url,ok", [
-    ("https://discord.com/api/webhooks/123456/AbC-dEf_123", True),
-    ("https://discordapp.com/api/webhooks/123456/token", True),
-    ("https://ptb.discord.com/api/v10/webhooks/1/t", True),
-    ("http://discord.com/api/webhooks/1/t", False),
-    ("https://discord.com.evil.example/api/webhooks/1/t", False),
-    ("https://evil.example/?x=https://discord.com/api/webhooks/1/t", False),
-    ("https://discord.com/api/webhooks/1/t?wait=true", False),
-    ("", False),
-])
-def test_valid_webhook(url, ok):
-    assert discord.valid_webhook(url) is ok
-
-
-def test_webhook_payload_blocks_mass_pings_and_checks_length():
-    body = discord.webhook_payload("  ahoj @everyone  ", "Miky")
-    assert body == {"content": "ahoj @everyone", "allowed_mentions": {"parse": ["users"]}, "username": "Miky"}
-    with pytest.raises(ValueError):
-        discord.webhook_payload("   ")
-    with pytest.raises(ValueError):
-        discord.webhook_payload("x" * 2001)
-
-
-def test_send_webhook_posts_json_and_reports_errors():
-    seen = {}
-
-    class Resp:
-        status = 204
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    def opener(req, timeout):
-        seen["url"], seen["body"] = req.full_url, json.loads(req.data)
-        return Resp()
-
-    ok, msg = discord.send_webhook("https://discord.com/api/webhooks/1/t", "gg", opener=opener)
-    assert ok and msg == "Odesláno." and seen["body"]["content"] == "gg"
-
-    def gone(req, timeout):
-        raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, io.BytesIO(b""))
-
-    ok, msg = discord.send_webhook("https://discord.com/api/webhooks/1/t", "gg", opener=gone)
-    assert not ok and "404" in msg
-
-    called = []
-    ok, msg = discord.send_webhook("https://evil.example/hook", "gg", opener=lambda *a, **k: called.append(1))
-    assert not ok and called == []  # a foreign URL is never contacted
-
-
 # --- jarvis ----------------------------------------------------------------------------------------
 
 def test_jarvis_status_parses_and_survives_failures():
@@ -174,7 +124,7 @@ def test_jarvis_status_parses_and_survives_failures():
             return json.dumps({"mode": "full", "llm_ok": True, "vision_loaded": True, "switching": False}).encode()
 
     st = jarvis_status("http://127.0.0.1:8765", opener=lambda url, timeout: Resp())
-    assert st == {"running": True, "mode": "full", "llm_ok": True, "vision": True, "switching": False}
+    assert st == {"running": True, "mode": "full", "llm_ok": True, "vision": True, "switching": False, "muted": None}
 
     def boom(url, timeout):
         raise OSError("refused")
@@ -183,3 +133,11 @@ def test_jarvis_status_parses_and_survives_failures():
     called = []
     assert jarvis_status("http://example.com", opener=lambda *a, **k: called.append(1)) == {"running": False}
     assert called == []  # only the local agent is ever asked
+
+
+def test_toolwindow_style_drops_the_taskbar_button():
+    """The overlay runs in the background: WS_EX_TOOLWINDOW on, WS_EX_APPWINDOW off, other bits kept (4. 12. 2026)."""
+    from ultimate_overlay.screen import WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, toolwindow_style
+    ex = toolwindow_style(WS_EX_APPWINDOW | 0x8 | 0x80000)
+    assert ex & WS_EX_TOOLWINDOW and not ex & WS_EX_APPWINDOW and ex & 0x8 and ex & 0x80000
+    assert toolwindow_style(toolwindow_style(0)) == WS_EX_TOOLWINDOW

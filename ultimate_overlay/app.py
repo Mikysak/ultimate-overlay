@@ -9,8 +9,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from .closedset import ClosedSections
 from .config import Config
 from . import placement, screen
+from .layout import MIN_H, MIN_W, Layout, fit_rect, valid_mode, valid_section
 from .hotkeys import HotkeyThread, hotkey_label
 from .screen import work_area  # noqa: F401 - re-exported
 
@@ -19,6 +21,7 @@ log = logging.getLogger(__name__)
 TITLE = "Ultimate Overlay"
 UI_FILE = Path(__file__).resolve().parent / "ui" / "index.html"
 MUTEX_NAME = "Local\\UltimateOverlaySingleInstance"
+WIDGET_QUERY = "?section="
 OFFSCREEN = -20000  # where the panel is created: pywebview shows a transparent window while its page loads
 
 
@@ -31,6 +34,27 @@ def geometry(area: tuple[int, int, int, int], width: int, side: str, margin: int
     return x, top + margin, w, h
 
 
+def _round_on_show(window: Any, title: str) -> None:  # pragma: no cover - GUI
+    """Rounded corners from Windows 11 once the native window exists (no white corners under the page's radius)."""
+    def apply(*_a: Any) -> None:
+        try:
+            hwnd = screen.find_window(title)
+            screen.round_window(hwnd)
+            screen.hide_from_taskbar(hwnd)  # also on the very first (loading) show
+        except Exception:  # noqa: BLE001
+            log.debug("Zakulacení rohů okna %s selhalo", title, exc_info=True)
+    try:
+        window.events.shown += apply
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def banner_alerts(alerts: list[dict], temps_only: bool) -> list[dict]:
+    """Alerts worth the on-screen banner: with `temps_only` only temperatures (not RAM / VRAM fill or power draw)."""
+    from .phone import is_temperature
+    return [a for a in alerts if not temps_only or is_temperature(a.get("key", ""))]
+
+
 def jarvis_status(url: str, opener=None, timeout: float = 0.6) -> dict:
     """State of the local voice agent ({'running': False} when it does not answer). Loopback only."""
     if not url.startswith(("http://127.0.0.1", "http://localhost")):
@@ -38,25 +62,26 @@ def jarvis_status(url: str, opener=None, timeout: float = 0.6) -> dict:
     try:
         with (opener or urllib.request.urlopen)(url.rstrip("/") + "/api/status", timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+        muted = data.get("mic_muted")
         return {"running": True, "mode": data.get("mode"), "llm_ok": bool(data.get("llm_ok")),
-                "vision": bool(data.get("vision_loaded")), "switching": bool(data.get("switching"))}
+                "vision": bool(data.get("vision_loaded")), "switching": bool(data.get("switching")),
+                "muted": muted if isinstance(muted, bool) else None}  # None = an older Jarvis that does not report it
     except Exception:  # noqa: BLE001 - not running / old version
         return {"running": False}
 
 
 class StatePoller(threading.Thread):
-    """Media, volume, Discord and Jarvis state, refreshed only while the overlay is visible."""
+    """Media, volume and Jarvis state, refreshed only while the overlay is visible."""
 
     def __init__(self, cfg: Config, media: Any, active: threading.Event) -> None:
         super().__init__(name="state", daemon=True)
         self.cfg, self.media, self.active = cfg, media, active
         self.kick = threading.Event()
         self._lock = threading.Lock()
-        self._state: dict[str, Any] = {"media": None, "volume": None, "discord_running": False, "jarvis": None}
+        self._state: dict[str, Any] = {"media": None, "volume": None, "jarvis": None}
         self._slow_at = 0.0
 
     def run(self) -> None:  # pragma: no cover - thread
-        from . import discord
         from .media import get_volume
 
         while True:
@@ -66,7 +91,6 @@ class StatePoller(threading.Thread):
                 now = time.monotonic()
                 if now >= self._slow_at:  # things that change rarely
                     self._slow_at = now + 5.0
-                    new["discord_running"] = discord.running()
                     if self.cfg.jarvis.enabled:
                         new["jarvis"] = jarvis_status(self.cfg.jarvis.url)
                 with self._lock:
@@ -87,24 +111,63 @@ class Api:
 
     def __init__(self, cfg: Config, sampler: Any, media: Any, poller: StatePoller, controller: "Controller") -> None:
         self._cfg, self._sampler, self._media, self._poller, self._ctl = cfg, sampler, media, poller, controller
+        self._snap_lock = threading.Lock()
+        self._snap_box: dict[str, tuple[float, dict]] = {"v": (0.0, {})}  # shared by the per-widget copies
+        self._section: str | None = None
 
-    def init(self) -> dict:
-        d = self._cfg.discord
-        return {"hotkey": hotkey_label(self._cfg.hotkeys.toggle),
+    def for_section(self, section: str) -> "Api":
+        """A copy for one widget window: same state (lock, snapshot cache, controller), knows its own section."""
+        import copy
+
+        twin = copy.copy(self)
+        twin._section = section
+        return twin
+
+    def my_section(self) -> str | None:
+        """The section of the window that asks (None = the combined panel)."""
+        return self._section
+
+    def init(self, section: Any = None) -> dict:
+        """Static facts for a page. `section` = the `?section=` of a widget window (None = the combined panel);
+        an unknown one is refused."""
+        if section is not None and valid_section(section) is None:
+            return {"error": "unknown section"}
+        return {"section": section, "layout": self._ctl.layout.info(),
+                "hotkey": hotkey_label(self._cfg.hotkeys.toggle),
                 "interval_ms": self._cfg.sensors.interval_ms,
-                "discord": {"webhooks": list(d.webhooks), "quick": list(d.quick_messages),
-                            "mute": bool(d.mute_keys.strip()), "deafen": bool(d.deafen_keys.strip())},
-                "jarvis": bool(self._cfg.jarvis.enabled),
+                "jarvis": bool(self._cfg.jarvis.enabled), "jarvis_app": bool(self._cfg.jarvis.app_dir.strip()),
                 "alerts": bool(self._cfg.alerts.enabled), "banner": self._ctl.banner is not None,
                 "hotkeys_failed": list(self._ctl.failed_hotkeys)}
 
     def snapshot(self) -> dict:
-        out = self._poller.state()
-        out["sensors"] = self._sampler.latest()
-        out["health"] = self._ctl.health_snapshot()
-        out["time"] = time.strftime("%H:%M")
-        out["date"] = time.strftime("%d. %m. %Y")
-        return out
+        """The same prepared data for every window: widgets asking within 300 ms share one snapshot."""
+        with self._snap_lock:
+            at, cached = self._snap_box["v"]
+            if cached and time.monotonic() - at < 0.3:
+                return cached
+            out = self._poller.state()
+            out["sensors"] = self._sampler.latest()
+            out["health"] = self._ctl.health_snapshot()
+            out["time"] = time.strftime("%H:%M")
+            out["date"] = time.strftime("%d. %m. %Y")
+            self._snap_box["v"] = (time.monotonic(), out)
+            return out
+
+    def layout_info(self) -> dict:
+        return self._ctl.layout.info()
+
+    def layout_mode(self, mode: Any) -> dict:
+        """Switch between the combined panel and the section widgets (saved)."""
+        ok = valid_mode(mode) is not None and self._ctl.switch_mode(str(mode))
+        return {"ok": ok, **self._ctl.layout.info()}
+
+    def section_lock(self, section: Any, locked: Any) -> dict:
+        ok = self._ctl.lock_section(section, locked)
+        return {"ok": ok, "locked": bool(locked) if ok else None}
+
+    def section_enable(self, section: Any, enabled: Any) -> dict:
+        ok = self._ctl.enable_section(section, enabled)
+        return {"ok": ok, **self._ctl.layout.info()}
 
     def media(self, command: str) -> bool:
         if command not in ("play_pause", "next", "prev"):
@@ -127,35 +190,42 @@ class Api:
         self._poller.kick.set()
         return out
 
-    def discord_open(self) -> dict:
-        from . import discord
+    def jarvis_command(self, kind: str, value: Any = None) -> dict:
+        """Mode / mute / stop for the local voice agent (one WebSocket message from here, not from the page)."""
+        from . import jarvis
 
-        if not discord.running():
-            return {"ok": False, "message": "Discord neběží."}
-        if not discord.find_window():
-            return {"ok": False, "message": "Okno Discordu nenalezeno (je jen v oznamovací oblasti?)."}
-        self._ctl.hide()  # the overlay must not cover Discord, and must not eat the typed keys
-        time.sleep(0.15)
-        ok = discord.focus(self._cfg.discord.quick_switcher_keys)
-        return {"ok": ok, "message": "" if ok else "Okno Discordu nenalezeno (je jen v oznamovací oblasti?)."}
+        if not self._cfg.jarvis.enabled:
+            return {"ok": False, "message": "Jarvis je v config.toml vypnutý."}
+        out = jarvis.send_command(self._cfg.jarvis.url, kind, value)
+        self._poller.kick.set()
+        return out
 
-    def discord_key(self, which: str) -> dict:
-        from .hotkeys import send_keys
+    def jarvis_power(self) -> dict:
+        """The one on/off button: Jarvis in "off" -> "full", any other mode -> "off". Asks the agent for its
+        current mode first (the polled state can be seconds old)."""
+        from . import jarvis
 
-        spec = {"mute": self._cfg.discord.mute_keys, "deafen": self._cfg.discord.deafen_keys}.get(which, "")
-        if not spec.strip():
-            return {"ok": False, "message": "Zkratka není nastavená v config.toml."}
-        send_keys(spec)
-        return {"ok": True, "message": ""}
+        if not self._cfg.jarvis.enabled:
+            return {"ok": False, "message": "Jarvis je v config.toml vypnutý."}
+        st = jarvis_status(self._cfg.jarvis.url)
+        target = jarvis.power_target(st)
+        if target is None:
+            return {"ok": False, "message": "Jarvis neběží." if not st.get("running") else "Jarvis se právě přepíná."}
+        out = jarvis.send_command(self._cfg.jarvis.url, "mode", target)
+        self._poller.kick.set()
+        return out
 
-    def discord_send(self, channel: str, text: str) -> dict:
-        from . import discord
+    def fit(self, height: Any) -> dict:
+        """The page reports the real height of its content (physical pixels); the window of the caller (a section
+        widget, or the combined panel) is resized to it. The width and the place stay."""
+        if isinstance(height, bool) or not isinstance(height, (int, float)):
+            return {"ok": False}
+        return {"ok": self._ctl.fit_window(self._section, height)}
 
-        url = self._cfg.discord.webhooks.get(str(channel))
-        if not url:
-            return {"ok": False, "message": "Neznámý kanál."}
-        ok, message = discord.send_webhook(url, str(text), self._cfg.discord.username)
-        return {"ok": ok, "message": message}
+    def jarvis_open(self) -> dict:
+        from . import jarvis
+
+        return jarvis.launch_app(self._cfg.jarvis.app_dir)
 
     def alert_test(self) -> bool:
         """Show a sample notification so the user knows what an alert looks like."""
@@ -163,6 +233,13 @@ class Api:
 
     def hide(self) -> None:
         self._ctl.hide()
+
+    def close_section(self) -> None:
+        """The X of a section widget: closes only this widget (the whole overlay in the single-panel mode)."""
+        if self._section:
+            self._ctl.close_section(self._section)
+        else:
+            self._ctl.hide()
 
     def reset_position(self) -> None:
         self._ctl.reset_position()
@@ -188,6 +265,15 @@ class Controller:
         self.visible = False
         self.failed_hotkeys: list[str] = []
         self.window: Any = None
+        self.layout = Layout(mode=cfg.layout.mode).load()
+        self.widgets: dict[str, Any] = {}  # section id -> its window (created when first needed, then only hidden)
+        self._wplaced: dict[str, tuple[int, int, int, int]] = {}  # where show() put each widget
+        self._shown_mode: str | None = None  # the mode the visible windows were opened in
+        self._mode_lock = threading.RLock()
+        self._closed = ClosedSections()  # widgets closed with their own X during this showing
+        self._game = False  # a fullscreen game is in the foreground: windows are click-through
+        self._ct_lock = threading.Lock()
+        self._ct_saved: dict[int, int] = {}  # hwnd -> extended style before click-through
         self._placed: tuple[int, int] | None = None  # where show() put the panel (to notice a drag)
         self.sampler = Sampler(cfg.sensors.interval_ms, cfg.sensors.top_processes, cfg.sensors.hwinfo,
                                cfg.sensors.history, watch_interval_s=a.interval_s if a.enabled else 0.0,
@@ -212,7 +298,8 @@ class Controller:
         if events:
             self.notify(self.monitor.active() or events)
             if self.cfg.alerts.phone and self.cfg.jarvis.enabled:
-                phone.notify_events(events, self.cfg.jarvis.url, self.cfg.alerts.phone_level)
+                phone.notify_events(events, self.cfg.jarvis.url, self.cfg.alerts.phone_level,
+                                    temps_only=self.cfg.alerts.phone_temps_only)
 
     def status_document(self) -> dict:
         """The /status answer: newest sample without `history` / `top` (no process names leave the overlay)."""
@@ -223,27 +310,82 @@ class Controller:
         return status_server.build_status(sample, self.health_snapshot())
 
     def notify(self, alerts: list[dict]) -> bool:
+        alerts = banner_alerts(alerts, self.cfg.alerts.banner_temps_only)
+        if not alerts:  # e.g. only RAM / VRAM fill: no pop-up (the health card still lists it)
+            return False
         return self.banner.show(alerts) if self.banner is not None else False
 
     def health_snapshot(self) -> dict | None:
         return self.monitor.snapshot() if self.monitor is not None else None
 
     def show(self) -> None:  # pragma: no cover - GUI
-        self.visible = True
-        self.sampler.active.set()
-        self.poller.kick.set()
-        self._place()
-        self.window.show()
-        _bring_to_front(TITLE)
-        self._js("window.onShow && window.onShow()")
+        with self._mode_lock:
+            self.visible = True
+            self._closed.clear()  # a new showing brings every enabled widget back
+            self._detect_game()
+            self._shown_mode = self.layout.mode
+            if self._shown_mode == "sections" and not self.layout.enabled_ids():
+                # every section switched off: the hotkey would show nothing at all – show the combined panel instead
+                log.info("Žádná sekce není zapnutá – ukazuji spojený panel.")
+                self._shown_mode = "panel"
+            self.sampler.active.set()
+            self.poller.kick.set()
+            if self._shown_mode == "sections":
+                self._show_widgets()
+                return
+            self._place()
+            self.window.show()
+            _bring_to_front(TITLE)
+            self._js("window.onShow && window.onShow()")
+            self._sync_click_through()
 
     def _box(self) -> tuple[int, int, int, int]:  # pragma: no cover - Windows only
         """Where the panel belongs on the screens as they are right now (resolution and monitors change)."""
         w = self.cfg.window
         area = screen.work_area()
         default = geometry(area, w.width, w.side, w.margin)
-        box = placement.choose_position(placement.load_state(), default, screen.virtual_bounds(), area)
-        return box
+        x, y, bw, bh = placement.choose_position(placement.load_state(), default, screen.virtual_bounds(), area)
+        if self.layout.panel_h:  # the height the content needed last time (see fit_window)
+            bh = min(bh, self.layout.panel_h)
+        return x, y, bw, bh
+
+    def fit_window(self, section: str | None, height: float) -> bool:  # pragma: no cover - Windows only
+        """Resize the panel (`section` None) or one widget to the content height the page measured. Persisted."""
+        if not self.visible:
+            return False
+        try:
+            sid = None
+            if section is None:
+                if self._shown_mode == "sections":
+                    return False
+                title = TITLE
+            else:
+                sid = valid_section(section)
+                if sid is None or self._shown_mode != "sections":
+                    return False
+                title = self.widget_title(sid)
+            hwnd = screen.find_window(title)
+            rect = screen.window_rect(hwnd) if hwnd else None
+            if rect is None:
+                return False
+            old = (rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
+            new = fit_rect(old, height, screen.monitor_work_areas() or [screen.work_area()])
+            if new is None:
+                return False
+            if new != old and not screen.place_window(hwnd, *new):
+                return False
+            if sid is None:
+                changed = self.layout.set_panel_height(new[3])
+            else:
+                changed = self.layout.set_height(sid, new[3])
+                if self._wplaced.get(sid) == old:
+                    self._wplaced[sid] = new  # not a user drag: keep _remember_widgets from taking it for one
+            if changed:
+                self.layout.save()
+            return True
+        except Exception:  # noqa: BLE001
+            log.debug("Přizpůsobení velikosti okna selhalo", exc_info=True)
+            return False
 
     def _place(self) -> None:  # pragma: no cover - Windows only
         """Move and resize the hidden window in one call, before it is shown (no flash at the old place)."""
@@ -251,6 +393,7 @@ class Controller:
         self._placed = (x, y)
         try:
             hwnd = screen.find_window(TITLE)
+            screen.hide_from_taskbar(hwnd)  # before the show: the overlay lives in the background, not on the taskbar
             if hwnd and screen.place_window(hwnd, x, y, w, h):
                 return
         except Exception:  # noqa: BLE001
@@ -273,26 +416,240 @@ class Controller:
         if self.visible:
             self._place()
 
+    # --- section widgets
+    @staticmethod
+    def widget_title(section: str) -> str:
+        return f"{TITLE} [{section}]"
+
+    def _create_widgets(self, webview: Any) -> list[Any]:  # pragma: no cover - GUI
+        """Windows for the enabled sections that have none yet (hidden off-screen, like the panel)."""
+        created = []
+        for sid in self.layout.enabled_ids():
+            if sid in self.widgets:
+                continue
+            w, h = self.layout.size(sid)
+            win = webview.create_window(
+                # the page asks its API for the section (my_section): a "?section=" in a file:// URL made WebView2
+                # look for a file of that name ("Soubor nebyl nalezen", 4. 12. 2026)
+                self.widget_title(sid), url=UI_FILE.as_uri(), width=w, height=h,
+                x=OFFSCREEN, y=OFFSCREEN, frameless=True, easy_drag=False, on_top=True, transparent=True,
+                resizable=False, hidden=True, min_size=(MIN_W, MIN_H), js_api=self.api.for_section(sid))
+            _round_on_show(win, self.widget_title(sid))
+            self.widgets[sid] = win
+            created.append(win)
+        return created
+
+    @staticmethod
+    def _settle(windows: list[Any], previous: int) -> None:  # pragma: no cover - GUI
+        """pywebview shows a transparent window while its page loads: wait, hide it, give the focus back."""
+        for w in windows:
+            w.events.loaded.wait(10)
+        for w in windows:
+            w.hide()
+        _restore_foreground(previous)
+
+    def _show_widgets(self) -> None:  # pragma: no cover - GUI
+        import webview
+
+        previous = _foreground_window()
+        fresh = self._create_widgets(webview)
+        if fresh:
+            self._settle(fresh, previous)
+        plan = self.layout.plan(screen.monitor_work_areas(), screen.work_area(), self.cfg.window.margin)
+        if self._closed:  # closed with their own X for this showing: stay hidden
+            keep = set(self._closed.to_show(plan))
+            plan = {sid: r for sid, r in plan.items() if sid in keep}
+            if not plan and self.visible:
+                self.hide()
+                return
+        for sid, win in self.widgets.items():
+            if sid not in plan:
+                win.hide()
+        for sid, (x, y, w, h) in plan.items():
+            win = self.widgets[sid]
+            self._wplaced[sid] = (x, y, w, h)
+            try:
+                hwnd = screen.find_window(self.widget_title(sid))
+                screen.hide_from_taskbar(hwnd)  # no taskbar button per section (user's decision 4. 12. 2026)
+                if not (hwnd and screen.place_window(hwnd, x, y, w, h)):
+                    win.move(x, y)
+            except Exception:  # noqa: BLE001
+                log.exception("Umístění sekce %s selhalo", sid)
+            win.show()
+            self._js("window.setLocked && window.setLocked(%s);window.onShow && window.onShow()"
+                     % ("true" if self.layout.is_locked(sid) else "false"), win)
+        self._sync_click_through()
+
+    def close_section(self, section: Any) -> bool:  # pragma: no cover - GUI
+        """X of one widget: hide just it until the next showing; the last one closed hides the whole overlay."""
+        sid = valid_section(section)
+        with self._mode_lock:
+            if sid is None or not self.visible or self._shown_mode != "sections":
+                self.hide()
+                return False
+            self._remember_widgets()
+            self._closed.add(sid)
+            win = self.widgets.get(sid)
+            if win is not None:
+                win.hide()
+                self._js("window.onHide && window.onHide()", win)
+            if self._closed.all_closed(self.layout.enabled_ids()):
+                self.hide()
+            return True
+
+    # --- click-through while a game is in the foreground
+    def _window_titles(self) -> list[str]:
+        return [TITLE, *(self.widget_title(sid) for sid in self.widgets)]  # not the banner: it is click-through already
+
+    def _sync_click_through(self) -> None:  # pragma: no cover - Windows only
+        """Bring every overlay window to the current state (idempotent; also for widgets created later)."""
+        if not self.cfg.window.click_through_in_game:
+            return
+        with self._ct_lock:
+            for title in self._window_titles():
+                try:
+                    hwnd = screen.find_window(title)
+                    if hwnd:
+                        screen.set_click_through(hwnd, self._game, self._ct_saved)
+                except Exception:  # noqa: BLE001
+                    log.debug("Propouštění myši pro %s selhalo", title, exc_info=True)
+
+    def _detect_game(self) -> bool:  # pragma: no cover - Windows only
+        """Update `_game` from the foreground window; True when it changed. The overlay's own window in the
+        foreground says nothing (keeps the state)."""
+        if not self.cfg.window.click_through_in_game:
+            return False
+        import os
+
+        try:
+            rect, mon, cls, pid = screen.foreground_info()
+        except Exception:  # noqa: BLE001
+            log.debug("Zjištění okna na popředí selhalo", exc_info=True)
+            return False
+        if pid == os.getpid():
+            return False
+        game = screen.is_game_window(rect, mon, cls, pid, os.getpid())
+        if game == self._game:
+            return False
+        self._game = game
+        log.info("Hra na popředí – overlay propouští myš" if game else "Hra už není na popředí – overlay je zase klikací")
+        return True
+
+    def _game_watch(self) -> None:  # pragma: no cover - thread
+        while True:
+            time.sleep(1.0)
+            try:
+                if self.visible and self._detect_game():
+                    self._sync_click_through()
+            except Exception:  # noqa: BLE001
+                log.debug("Hlídání hry selhalo", exc_info=True)
+
+    def _remember_widgets(self) -> None:  # pragma: no cover - Windows only
+        """Save where the user dragged the (unlocked) widgets since they were placed."""
+        changed = False
+        for sid in list(self._wplaced):
+            if self.layout.is_locked(sid):
+                continue
+            try:
+                rect = screen.window_rect(screen.find_window(self.widget_title(sid)))
+                if rect is None:
+                    continue
+                now = (rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
+                if now != self._wplaced[sid] and self.layout.set_rect(sid, *now):
+                    self._wplaced[sid] = now
+                    changed = True
+            except Exception:  # noqa: BLE001
+                log.debug("Uložení polohy sekce %s selhalo", sid, exc_info=True)
+        if changed:
+            self.layout.save()
+
+    def _hide_widgets(self) -> None:  # pragma: no cover - GUI
+        self._remember_widgets()
+        for win in self.widgets.values():
+            win.hide()
+            self._js("window.onHide && window.onHide()", win)
+
+    def switch_mode(self, mode: str) -> bool:  # pragma: no cover - GUI
+        """Panel <-> sections at runtime; saved. Reopens the windows when the overlay is visible."""
+        with self._mode_lock:
+            if not self.layout.set_mode(mode):
+                return False
+            was = self.visible
+            if was:
+                self.hide()
+            self.layout.save()
+            if was:
+                self.show()
+            return True
+
+    def lock_section(self, section: Any, locked: Any) -> bool:  # pragma: no cover - GUI
+        sid = valid_section(section)
+        if sid is None or not isinstance(locked, bool):
+            return False
+        with self._mode_lock:
+            if locked:
+                self._remember_widgets()  # lock where it stands now
+            ok = self.layout.set_locked(sid, locked)
+            if ok:
+                self.layout.save()
+                win = self.widgets.get(sid)
+                if win is not None:
+                    self._js("window.setLocked && window.setLocked(%s)" % ("true" if locked else "false"), win)
+            return ok
+
+    def enable_section(self, section: Any, enabled: Any) -> bool:  # pragma: no cover - GUI
+        sid = valid_section(section)
+        if sid is None or not isinstance(enabled, bool):
+            return False
+        with self._mode_lock:
+            if not self.layout.set_enabled(sid, enabled):
+                return False
+            if self.visible and self._shown_mode == "sections":
+                self._remember_widgets()
+                if not self.layout.enabled_ids():
+                    self.layout.save()
+                    self.hide()
+                    return True
+                self._show_widgets()
+            self.layout.save()
+            return True
+
     def hide(self) -> None:  # pragma: no cover - GUI
-        if self.visible:
-            self._remember_position()
-        self.visible = False
-        self.sampler.active.clear()  # nothing is sampled while hidden: zero cost during a game
-        if self.window is not None:
-            self.window.hide()
+        with self._mode_lock:
+            was_visible, mode = self.visible, self._shown_mode or self.layout.mode
+            self.visible = False
+            self.sampler.active.clear()  # nothing is sampled while hidden: zero cost during a game
+            if mode == "sections":
+                if was_visible:
+                    self._hide_widgets()
+                return
+            if was_visible:
+                self._remember_position()
+            if self.window is not None:
+                self.window.hide()
+                self._js("window.onHide && window.onHide()")
 
     def quit(self) -> None:  # pragma: no cover - GUI
-        if self.visible:
-            self._remember_position()
-        self.sampler.active.clear()
-        if self.banner is not None:
-            self.banner.destroy()
-        if self.window is not None:
-            self.window.destroy()  # ends webview.start(); run() then stops the hotkey thread
+        with self._mode_lock:
+            if self.visible:
+                if self._shown_mode == "sections":
+                    self._remember_widgets()
+                else:
+                    self._remember_position()
+            self.sampler.active.clear()
+            if self.banner is not None:
+                self.banner.destroy()
+            for win in self.widgets.values():
+                try:
+                    win.destroy()
+                except Exception:  # noqa: BLE001
+                    log.debug("Okno sekce se nepodařilo zavřít", exc_info=True)
+            if self.window is not None:
+                self.window.destroy()  # ends webview.start(); run() then stops the hotkey thread
 
-    def _js(self, code: str) -> None:  # pragma: no cover
+    def _js(self, code: str, window: Any = None) -> None:  # pragma: no cover
         try:
-            self.window.evaluate_js(code)
+            (window or self.window).evaluate_js(code)
         except Exception:  # noqa: BLE001
             log.debug("evaluate_js selhal", exc_info=True)
 
@@ -313,8 +670,11 @@ class Controller:
         self.window = webview.create_window(
             TITLE, url=UI_FILE.as_uri(), width=w, height=h, x=OFFSCREEN, y=OFFSCREEN, frameless=True, easy_drag=False,
             on_top=True, transparent=True, resizable=False, hidden=True, js_api=self.api)
+        _round_on_show(self.window, TITLE)
         if self.banner is not None:
             self.banner.create(webview, area)
+        if self.layout.mode == "sections":
+            self._create_widgets(webview)  # created now so the first show is instant
         keys = {"toggle": cfg.hotkeys.toggle, "play_pause": cfg.hotkeys.play_pause,
                 "next_track": cfg.hotkeys.next_track, "prev_track": cfg.hotkeys.prev_track}
         hk = HotkeyThread(keys, self.on_hotkey)
@@ -323,10 +683,14 @@ class Controller:
         self.failed_hotkeys = list(hk.failed)
         self.sampler.start()
         self.poller.start()
+        if cfg.window.click_through_in_game:
+            threading.Thread(target=self._game_watch, name="game-watch", daemon=True).start()
         if cfg.server.enabled:
             from .status_server import StatusServer
 
-            self.status_server = StatusServer(cfg.server.port, self.status_document)
+            # POST /show: Jarvis's "open gaming overlay" shows it (never hides it, unlike the toggle hotkey)
+            self.status_server = StatusServer(cfg.server.port, self.status_document,
+                                              on_show=lambda: None if self.visible else self.show())
             self.status_server.start()  # a busy port only logs a warning
         if cfg.sensors.hwinfo and cfg.sensors.hwinfo_task:
             threading.Thread(target=_start_hwinfo, args=(cfg.sensors.hwinfo_task,), name="hwinfo", daemon=True).start()
@@ -338,11 +702,13 @@ class Controller:
                 return
             # pywebview shows (and activates) a transparent window when its page starts loading, whatever
             # `hidden` says: wait for the pages, then really hide it and give the focus back.
-            for w in (self.window, self.banner.window if self.banner is not None else None):
+            for w in (self.window, self.banner.window if self.banner is not None else None, *self.widgets.values()):
                 if w is not None:
                     w.events.loaded.wait(10)
             if not self.visible:
                 self.window.hide()
+                for w in self.widgets.values():
+                    w.hide()
                 _restore_foreground(previous)
 
         try:

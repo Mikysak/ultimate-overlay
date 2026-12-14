@@ -1,7 +1,7 @@
 # Ultimate Overlay
 
 Panel na klávesovou zkratku (výchozí **Ctrl+Shift+O**) pro Windows 11: ovládání přehrávání, výkon a teploty PC
-a rychlé akce pro Discord. Na pozadí navíc **hlídá stav hardwaru** a upozorní, když je něco v nepořádku
+Na pozadí navíc **hlídá stav hardwaru** a upozorní, když je něco v nepořádku
 (teplota, příkon, zaplněná paměť). Skrytý overlay jen jednou za 5 s přečte pár hodnot (asi 1 ms práce) – při hraní
 nestojí žádný znatelný výkon.
 
@@ -15,8 +15,7 @@ nestojí žádný znatelný výkon.
 | **Grafika** | pro každou kartu zátěž a VRAM; u NVIDIA i teplota, příkon a větrák | čítače výkonu Windows (NVIDIA, AMD i Intel) + NVML |
 | **Síť a disk** | rychlost stahování/odesílání a čtení/zápisu, další teploty z HWiNFO | `psutil`, HWiNFO |
 | **Nejvytíženější programy** | co právě žere procesor a paměť | `psutil` |
-| **Discord** | přepnutí do Discordu s otevřeným hledáním chatu (Ctrl+K), tlačítka ztlumit/ohluchnout, rychlé zprávy do kanálu | okno Discordu, tvoje klávesové zkratky, webhooky |
-| patička | stav hlasového agenta Jarvis (režim), pokud běží | `http://127.0.0.1:8765/api/status` |
+| sekce Jarvis | stav hlasového agenta (režim, reaktor), jedno tlačítko Zapnout / Vypnout (z „off“ pošle `full`, jinak `off`), Ztlumit mikrofon, Otevřít Jarvise; „Jarvis neběží“, když neodpovídá | `GET http://127.0.0.1:8765/api/status`; příkazy jedna zpráva na `ws://127.0.0.1:8765/ws` |
 
 Ovládání: **Ctrl+Shift+O** zobrazit/skrýt, **Esc** skrýt, **mezerník** přehrát/pozastavit, ⏻ ukončit.
 Panel jde chytit za horní lištu (hodiny) a přesunout kamkoli; poloha se pamatuje i po restartu (`state.json`). **Dvojklik na lištu** ho vrátí ke kraji obrazovky. Poloha a výška se počítají při každém zobrazení, takže se panel přizpůsobí aktuálnímu rozlišení a monitorům; když by uložená poloha už nebyla na obrazovce vidět, panel se přichytí ke kraji.
@@ -42,7 +41,7 @@ Log: `logs\overlay.log`. Běžet smí jen jedna instance.
 - `[window]` – šířka, strana obrazovky (`right`/`left`), okraj.
 - `[sensors]` – interval měření, počet programů v žebříčku, čtení z HWiNFO.
 - `[alerts]` – hlídání hardwaru: limity, jak často kontrolovat, zvuk, délka upozornění (viz níže).
-- `[discord]` – viz níže. `[jarvis]` – zobrazení stavu hlasového agenta.
+- `[discord]` – už neexistuje; starý `config.toml` s touto sekcí se načte a sekce se přeskočí (zapíše se do logu). `[jarvis]` – stav a ovládání hlasového agenta (`enabled`, `url` – jen loopback, `app_dir` – složka projektu Jarvise; když je nastavená, objeví se tlačítko „Otevřít Jarvise“ (spustí `<app_dir>\.venv\Scripts\pythonw.exe -m voice_agent app`), výchozí `""` = tlačítko skryté). Příkazy posílá Python, ne stránka; povoleno je jen `mode` (full/game/off), `mute` a `stop`. Pád procesu: `logs\crash.log` (faulthandler) a neošetřené výjimky všech vláken v `logs\overlay.log`.
 - `[server]` – místní stavový server pro Jarvise (`enabled`, `port`, výchozí 8766; viz níže).
 
 Neznámý klíč v konfiguraci je chyba při startu (překlep neprojde potichu).
@@ -126,19 +125,19 @@ jen ikona v oznamovací oblasti. Na konci skript sám vypíše, jestli overlay t
 Bezplatná verze HWiNFO sdílení hodnot po 12 hodinách vypne (znovu se zapne v jeho nastavení nebo jeho
 restartem); skript to neobchází. Bez HWiNFO je u procesoru „– °C“; teplota grafiky NVIDIA funguje vždy.
 
-### Discord
+### Panel, nebo sekce
 
-- **Ztlumit / ohluchnout:** v Discordu nastav globální zkratky (Nastavení → Klávesové zkratky) a stejné zapiš do
-  `mute_keys` / `deafen_keys`, např. `"ctrl+shift+m"`. Tlačítka se objeví, až budou vyplněné.
-- **Rychlé zprávy do kanálu:** v Discordu u kanálu Upravit kanál → Integrace → Webhooky → Nový webhook,
-  zkopíruj adresu a vlož ji do souboru **`config.local.toml`** (není v gitu – adresa webhooku je tajná):
-  ```toml
-  [discord.webhooks]
-  general = "https://discord.com/api/webhooks/…"
-  ```
-  Zpráva přijde pod jménem webhooku (nebo `username`), ne pod tvým účtem. Hromadné zmínky (@everyone) jsou vypnuté.
-- **Co záměrně neumí:** číst zprávy a psát pod tvým účtem přímo z overlaye. To jde jen přes token účtu
-  („self-bot“), což pravidla Discordu zakazují a účty za to blokují.
+Výchozí je jeden panel. Tlačítkem **Rozdělit na sekce** v horní liště se z každé sekce (Hodiny, Přehrávání, Výkon PC,
+Stav hardwaru, Jarvis) stane vlastní malé okno ve stejném vzhledu. Každé okno má v liště:
+
+- **🔓 / 🔒** – odemčené jde přetáhnout za lištu; zamčené zůstane na místě (nemá chytací plochu) a poloha i zámek se pamatují;
+- **⧉** – „Spojit do panelu“ (zpět na jeden panel);
+- **✕** – tuto sekci skrýt (vrátit ji jde v panelu v kartě **Rozložení**, kde se zaškrtávají zobrazené sekce).
+
+Klávesová zkratka (Esc ve widgetu) ukazuje a skrývá všechna okna najednou. Rozložení (režim, a pro každou sekci
+zapnuto / poloha / velikost / zámek) je v `data/layout.json` (není v gitu); uložená poloha se při každém zobrazení
+přitáhne na monitor, který je právě připojený. Výchozí režim určuje `[layout] mode = "panel" | "sections"` v `config.toml`,
+přepnutí v overlayi má přednost a pamatuje se. Nikde není posuvník: každé okno (widget i panel) po vykreslení změří výšku svého obsahu a nechá si ji nastavit (`Api.fit`, šířka a poloha zůstanou; zamčený widget se jen zvětší / zmenší). Výška se ukládá do `data/layout.json` (`h`, panel `panel_h`) a je omezená pracovní plochou monitoru. Všechna okna čtou stejná data (jeden sběr stavu), skrytá okna nic nekreslí.
 
 ## Vývoj
 
@@ -148,9 +147,9 @@ py -3.10 -m venv .venv
 .venv\Scripts\python -m pytest -q
 ```
 
-Struktura: `ultimate_overlay/app.py` (okno, API pro stránku, řízení), `hotkeys.py`, `media.py`, `discord.py`,
+Struktura: `ultimate_overlay/app.py` (okno, API pro stránku, řízení), `hotkeys.py`, `media.py`,
 `sensors/` (`system.py`, `gpu.py`, `hwinfo.py`), `health.py` (vyhodnocení stavu), `banner.py` + `ui/banner.html`
-(okno upozornění), `ui/index.html` (panel v jednom souboru, bez externích zdrojů).
+(okno upozornění), `ui/index.html` (panel i widgety sekcí v jednom souboru, bez externích zdrojů), `layout.py` (režim, sekce, zámky, poloha).
 
 ## Co zatím chybí
 
