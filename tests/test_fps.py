@@ -641,3 +641,16 @@ def test_pid_mode_under_lossless_scaling_uses_present_cadence_and_the_profile():
     r = mon.state().reading
     assert not r.estimated and r.displayed == pytest.approx(119.0, abs=2.0) and len(runner.calls) == 1
     mon.stop()
+
+
+def test_lite_session_when_lossless_scaling_runs():
+    args = fps.build_args("pm.exe", 5, lite=True)
+    assert "--no_track_display" in args and "--track_frame_type" not in args and "--process_id" in args
+    runner = Runner()
+    mon = FpsMonitor("pm.exe", runner=runner, clock=Clock())
+    mon.set_target(5, None, ())
+    mon.set_lite(True)
+    assert len(runner.calls) == 2 and "--no_track_display" in runner.calls[1]
+    mon.set_lite(True)
+    assert len(runner.calls) == 2  # unchanged: no restart
+    mon.stop()

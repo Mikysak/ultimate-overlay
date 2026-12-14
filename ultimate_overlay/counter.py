@@ -602,6 +602,7 @@ class CounterManager:
             name = self._game_name(target) if running else None
             self.fps.set_target(target, None, (), (lambda n=name: self._ls_settings.profile(n or "")) if running else None,
                                 (lambda m=game_mon: screen.refresh_rate(m)) if running else None)
+            self.fps.set_lite(running)
             self.fps.set_ls_active(running and self._probe.active(game_mon))
         s = self.settings()
         raw = self.fps.state()

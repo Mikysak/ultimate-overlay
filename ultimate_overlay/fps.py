@@ -491,11 +491,18 @@ def _kill_with_us(proc: "subprocess.Popen[bytes]") -> None:  # pragma: no cover 
         log.debug("Could not put PresentMon into a Job Object", exc_info=True)
 
 
-def build_args(exe: str | Path, pid: int, session: str = SESSION_NAME, names: tuple[str, ...] = ()) -> list[str]:
+def build_args(exe: str | Path, pid: int, session: str = SESSION_NAME, names: tuple[str, ...] = (),
+               lite: bool = False) -> list[str]:
     """The command line. Never `--restart_as_admin`: the overlay does not elevate anything. With `names` (the game's
     exe plus Lossless Scaling) the filter is by process NAME, repeated; a `--process_id` next to names would win and
     silence the names (checked live on 2.6.1), so it is left out then."""
     target = [a for n in names for a in ("--process_name", n)] if names else ["--process_id", str(int(pid))]
+    if lite:
+        # 14. 12. 2026 live: with Lossless Scaling scaling the game, a full session lost almost all events (69 rows in
+        # 10 s); without display tracking the same game gave a steady 118.7 presents/s. Only the present cadence is
+        # needed then (the output comes from the LS profile).
+        return [str(exe), *target, "--output_stdout", "--no_console_stats", "--no_track_display", "--no_track_gpu",
+                "--no_track_input", "--session_name", session, "--stop_existing_session", "--terminate_on_proc_exit"]
     return [str(exe), *target, "--output_stdout", "--no_console_stats", "--track_frame_type",
             "--track_pc_latency", "--no_track_gpu", "--no_track_input", "--session_name", session, "--stop_existing_session",
             "--terminate_on_proc_exit"]
@@ -586,6 +593,19 @@ class FpsMonitor:
             self._stop_locked()
             self._start_locked(pid, names, frozenset(n.lower() for n in ls_names) if names else frozenset())
 
+    def set_lite(self, lite: bool) -> None:
+        """Lossless Scaling runs: measure the game with a light session (present cadence only). Restarts PresentMon
+        only when the value changes (Lossless Scaling started / quit)."""
+        with self._lock:
+            lite = bool(lite)
+            if lite == getattr(self, "_lite", False):
+                return
+            self._lite = lite
+            if self._pid is not None:
+                pid, names, ls = self._pid, self._names, self._ls_names
+                self._stop_locked()
+                self._start_locked(pid, names, ls)
+
     def set_ls_active(self, active: bool) -> None:
         """Lossless Scaling is scaling the game right now (its output window covers the game's monitor). No restart."""
         with self._lock:
@@ -610,7 +630,7 @@ class FpsMonitor:
                     out = combine_estimated(present, profile, refresh)
                     self._log_mode("pid", False, out.estimated)
                     return FpsState(status, out)
-                shown = self._agg.reading(now)
+                shown = present if getattr(self, "_lite", False) else self._agg.reading(now)  # lite: no display column
                 if shown.displayed is None or (present.displayed and shown.displayed < 0.6 * present.displayed
                                                and not shown.generated):
                     shown = present  # display column mostly 0 (composed under another window): the present cadence
@@ -662,7 +682,7 @@ class FpsMonitor:
             return
         self._agg, self._ls = FpsAggregator(), FpsAggregator()
         try:
-            proc = self._runner(build_args(self.exe, pid, self.session, names))
+            proc = self._runner(build_args(self.exe, pid, self.session, names, getattr(self, "_lite", False)))
         except OSError:
             log.warning("Could not start PresentMon", exc_info=True)
             self._status, self._retry_at = "error", self._clock() + RETRY_S
