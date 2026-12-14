@@ -122,6 +122,8 @@ def _counter_from_json(data: object) -> dict:
         items = valid_items(data.get("items"))
         if items is not None:
             out["items"] = items
+        if isinstance(data.get("show_tech"), bool):
+            out["show_tech"] = data["show_tech"]
     return out
 
 
@@ -230,7 +232,8 @@ class Layout:
             self.language = lang
         return True
 
-    def set_counter(self, enabled: object = None, corner: object = None, items: object = None) -> bool:
+    def set_counter(self, enabled: object = None, corner: object = None, items: object = None,
+                    show_tech: object = None) -> bool:
         """Remember the mini counter choices (None = leave as is). False when a value is invalid (nothing changes)."""
         from .counter import valid_corner, valid_items
 
@@ -248,6 +251,10 @@ class Layout:
             if ok is None:
                 return False
             new["items"] = ok
+        if show_tech is not None:
+            if not isinstance(show_tech, bool):
+                return False
+            new["show_tech"] = show_tech
         with self._lock:
             self.counter.update(new)
         return True

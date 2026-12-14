@@ -112,6 +112,7 @@ class CounterConfig:
     opacity: float = 0.85  # 0.2 - 1.0
     presentmon_path: str = "tools/presentmon/PresentMon-2.6.1-x64.exe"  # scripts\\get_presentmon.py downloads it
     any_window: bool = False  # also count the FPS of a windowed (not full-monitor) foreground window
+    show_tech: bool = True  # name the frame-generation technology next to the label (FPS · DLSS FG + LSFG)
 
 
 @dataclass
@@ -198,8 +199,8 @@ def _check_counter(cfg: Config) -> None:
     c.items = items
     if isinstance(c.opacity, bool) or not isinstance(c.opacity, (int, float)) or not 0.2 <= c.opacity <= 1.0:
         raise ValueError("counter.opacity must be a number from 0.2 to 1.0")
-    if not isinstance(c.enabled, bool) or not isinstance(c.any_window, bool):
-        raise ValueError("counter.enabled and counter.any_window must be true or false")
+    if not isinstance(c.enabled, bool) or not isinstance(c.any_window, bool) or not isinstance(c.show_tech, bool):
+        raise ValueError("counter.enabled, counter.any_window and counter.show_tech must be true or false")
     if not isinstance(c.presentmon_path, str) or not c.presentmon_path.strip():
         raise ValueError("counter.presentmon_path must be a path")
     if not isinstance(c.hotkey, str):

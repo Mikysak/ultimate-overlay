@@ -157,6 +157,44 @@ def is_game_window(rect: Rect | None, monitor: Rect | None, class_name: str, pid
     return tuple(rect) == tuple(monitor)
 
 
+def covers(rect: Rect | None, monitor: Rect | None, slack: int = 2) -> bool:
+    """The window rectangle spans the whole monitor (a few pixels of slack for borders / rounding)."""
+    if rect is None or monitor is None:
+        return False
+    return (rect[0] <= monitor[0] + slack and rect[1] <= monitor[1] + slack
+            and rect[2] >= monitor[2] - slack and rect[3] >= monitor[3] - slack)
+
+
+def covering_window_pids(monitor: Rect | None) -> set[int]:  # pragma: no cover - Windows only
+    """Process ids that own a visible top-level window covering `monitor` (Lossless Scaling's output window)."""
+    import ctypes
+    from ctypes import wintypes
+
+    if monitor is None:
+        return set()
+    u = ctypes.WinDLL("user32")
+    u.IsWindowVisible.argtypes = [ctypes.c_void_p]
+    u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
+    u.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+    found: set[int] = set()
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, wintypes.LPARAM)
+
+    def cb(hwnd, _lparam):
+        try:
+            if u.IsWindowVisible(hwnd):
+                r = wintypes.RECT()
+                if u.GetWindowRect(hwnd, ctypes.byref(r)) and covers((r.left, r.top, r.right, r.bottom), monitor):
+                    pid = wintypes.DWORD(0)
+                    u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    found.add(int(pid.value))
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
+    u.EnumWindows(proto(cb), 0)
+    return found
+
+
 def click_through_style(ex: int) -> tuple[int, bool]:
     """(new extended style, window was already layered). The caller sets LWA_ALPHA only for a window that was not."""
     ex = int(ex) & 0xFFFFFFFF

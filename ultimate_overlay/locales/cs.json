@@ -166,6 +166,8 @@
  "ui.counter.title": "Počítadlo ve hře",
  "ui.counter.show": "Zobrazit počítadlo",
  "ui.counter.corner": "Roh",
+ "ui.counter.tech": "Ukázat technologii generování snímků",
+ "ui.counter.tech.title": "Přidá technologii k popisku FPS, např. FPS · DLSS FG + LSFG",
  "ui.counter.items": "Položky na počítadle:",
  "ui.counter.hotkey": "{hotkey} zobrazí / skryje počítadlo"
 }

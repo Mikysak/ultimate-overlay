@@ -47,8 +47,8 @@ def test_header_and_row_parsing():
     assert header and header["MsBetweenPresents"] == 11 and header["FrameType"] == 8
     assert parse_header("Application,ProcessID") is None and parse_header("") is None
     f = parse_row(row("Application", 16.5, 16.7), header)
-    assert f == Frame(False, 16.5, 16.7)
-    assert parse_row(row("Intel XeSS-FG", "8.0", "NA"), header) == Frame(True, 8.0, None)
+    assert f == Frame(False, 16.5, 16.7) and f.app == "game.exe" and f.pid == 4242
+    assert parse_row(row("Intel XeSS-FG", "8.0", "NA"), header) == Frame(True, 8.0, None, None, "xess")
     assert parse_row("", header) is None
 
 
@@ -357,3 +357,172 @@ def test_afmf_frame_type_path_unchanged_with_pcl_column():
 
 def test_command_line_tracks_pc_latency():
     assert "--track_pc_latency" in build_args("pm.exe", 1)
+
+
+# --- technologies, stacking and Lossless Scaling (synthetic multi-process fixtures)
+def mrow(app: str, pid: int, ftype: str, presents: float | str, display: float | str, sim: float | str = "NA") -> str:
+    return f"{app},{pid},0x1,DXGI,0,0,1,Hardware: Independent Flip,{ftype},1.0,{sim},{presents},{display},0.1"
+
+
+def game_rows(real_fps: float, mult: int = 1, ftype: str = "AMD FSR-FG", display_na: bool = False, pcl: bool = False,
+              seconds: float = 4.0) -> list[str]:
+    """A game rendering `real_fps` with `mult`-times frame generation (marked by `ftype`, or by PC Latency markers
+    when `pcl`). `display_na`: under a Lossless Scaling window its own display column is useless."""
+    out = []
+    out_ms = 1000.0 / (real_fps * mult)
+    for _ in range(int(real_fps * seconds)):
+        for k in range(mult):
+            kind = "Application" if (k == 0 or pcl) else ftype
+            sim = f"{1000.0 / real_fps}" if pcl and k == 0 else "NA"
+            out.append(mrow("game.exe", 4242, kind, out_ms, "NA" if display_na else out_ms, sim))
+    return out
+
+
+def ls_rows(fps_out: float, seconds: float = 4.0, pid: int = 777) -> list[str]:
+    return [mrow("LosslessScaling.exe", pid, "Application", 1000.0 / fps_out, 1000.0 / fps_out)
+            for _ in range(int(fps_out * seconds))]
+
+
+def two_layers(game: list[str], ls: list[str]) -> fps.FpsReading:
+    """Aggregate like the monitor does in name mode."""
+    header = parse_header(HEADER)
+    g, s = FpsAggregator(), FpsAggregator()
+    for line in game:
+        g.add(parse_row(line, header), 100.0)
+    for line in ls:
+        s.add(parse_row(line, header), 100.0)
+    return fps.combine(g.reading(100.5, "present"), s.reading(100.5))
+
+
+def test_frame_type_strings_are_classified_per_technology():
+    assert fps.frame_tech("Application") is None and fps.frame_tech("Unspecified") is None
+    assert fps.frame_tech("AMD FSR-FG") == "fsr" and fps.frame_tech("AMD FSR") == "fsr"
+    assert fps.frame_tech("Intel XeSS-FG") == "xess" and fps.frame_tech("AMD AFMF") == "afmf"
+    assert fps.frame_tech("something generated") == "fg"
+
+
+def test_each_frame_type_gets_its_tag():
+    for kind, tag in (("AMD AFMF", "afmf"), ("Intel XeSS-FG", "xess"), ("AMD FSR-FG", "fsr")):
+        agg = FpsAggregator()
+        feed(agg, fg_csv(kind=kind))
+        r = agg.reading(100.5)
+        assert r.generated and r.techs == (tag,) and r.real == pytest.approx(60.0, abs=0.5), kind
+
+
+def test_fsr_fg_and_afmf_stacked_in_frame_type():
+    agg = FpsAggregator()
+    lines = []
+    for _ in range(120):  # one rendered frame, an FSR FG frame and an AFMF frame per 16.7 ms
+        lines += [row("Application", 16.6667, 5.5555), row("AMD FSR-FG", 16.6667, 5.5555), row("AMD AFMF", 16.6667, 5.5555)]
+    feed(agg, lines)
+    r = agg.reading(100.5)
+    assert r.techs == ("fsr", "afmf") and r.displayed == pytest.approx(180.0, abs=1.0)
+    assert r.real == pytest.approx(60.0, abs=0.5)  # innermost = the rendered frames, never counted twice
+
+
+def test_dlss_fg_carries_its_tag_and_a_plain_game_none():
+    agg = FpsAggregator()
+    feed(agg, pcl_csv(300, 1000 / 140, 1000 / 70, every=2))
+    assert agg.reading(100.5).techs == ("dlss",)
+    plain = FpsAggregator()
+    feed(plain, plain_csv())
+    assert plain.reading(100.5).techs == () and plain.reading(100.5).real is None
+
+
+def test_contradicting_signals_give_one_displayed_number():
+    agg = FpsAggregator()
+    lines = []
+    for _ in range(120):  # 1 flagged row displayed every 10 ms among 3 application frames that never reached the screen
+        lines += [row("Application", 3.0, "NA"), row("Application", 3.0, "NA"), row("Application", 3.0, "NA"),
+                  row("AMD AFMF", 10.0, 10.0)]
+    feed(agg, lines)
+    r = agg.reading(100.5)
+    assert r.displayed == pytest.approx(100.0, abs=1.0) and r.real is None and not r.generated and r.techs == ()
+
+
+def test_lossless_scaling_over_a_plain_game():
+    r = two_layers(game_rows(70, mult=1, display_na=True), ls_rows(140))
+    assert r.generated and r.techs == ("lsfg",)
+    assert r.displayed == pytest.approx(140.0, abs=1.0) and r.real == pytest.approx(70.0, abs=1.0)
+
+
+def test_dlss_fg_plus_lossless_scaling_is_a_chain():
+    r = two_layers(game_rows(70, mult=2, pcl=True, display_na=True), ls_rows(280))
+    assert r.techs == ("dlss", "lsfg")
+    assert r.displayed == pytest.approx(280.0, abs=1.5) and r.real == pytest.approx(70.0, abs=1.0)  # 4x overall
+
+
+def test_fsr_or_xess_fg_plus_lossless_scaling():
+    for kind, tag in (("AMD FSR-FG", "fsr"), ("Intel XeSS-FG", "xess")):
+        r = two_layers(game_rows(60, mult=2, ftype=kind, display_na=True), ls_rows(240))
+        assert r.techs == (tag, "lsfg") and r.displayed == pytest.approx(240.0, abs=1.5), kind
+        assert r.real == pytest.approx(60.0, abs=1.0), kind
+
+
+def test_lossless_scaling_without_frame_generation_adds_nothing():
+    r = two_layers(game_rows(70, mult=1), ls_rows(70))  # scaling / upscaling only: same rate
+    assert not r.generated and r.techs == () and r.real is None and r.displayed == pytest.approx(70.0, abs=1.0)
+    keep = two_layers(game_rows(60, mult=2, ftype="AMD AFMF"), ls_rows(120))  # the game's own FG stays, no LSFG tag
+    assert keep.techs == ("afmf",) and keep.real == pytest.approx(60.0, abs=1.0)
+    assert keep.displayed == pytest.approx(120.0, abs=1.0)
+
+
+def test_lossless_scaling_contradiction_and_missing_data():
+    r = two_layers(game_rows(100, mult=1), ls_rows(40))  # fewer frames shown than the game presents (a cap)
+    assert r.displayed == pytest.approx(40.0, abs=1.0) and r.real is None and not r.generated and r.techs == ()
+    only_ls = fps.combine(fps.FpsReading(), fps.FpsReading(120.0))
+    assert only_ls == fps.FpsReading(120.0)
+    game = fps.FpsReading(70.0)
+    assert fps.combine(game, None) is game and fps.combine(game, fps.FpsReading()) is game
+    huge_real = fps.combine(fps.FpsReading(200.0, 190.0, None, True, ("dlss",)), fps.FpsReading(300.0))  # 300 / 200 = LSFG, but
+    assert huge_real.real is not None and huge_real.real <= huge_real.displayed  # real is never above displayed
+
+
+def test_smooth_motion_like_divergence_is_not_guessed():
+    """A driver that inserts flips gives PresentMon no extra rows (rows are per application present), so display and
+    present cadence stay equal and nothing is claimed. Documented limitation, pinned here."""
+    agg = FpsAggregator()
+    feed(agg, plain_csv(300, ms=1000 / 72))  # the game presents at 72; a driver may show 144 on the screen
+    r = agg.reading(100.5)
+    assert r.displayed == pytest.approx(72.0, abs=0.5) and not r.generated and r.techs == ()
+
+
+def test_command_line_name_mode_for_lossless_scaling():
+    args = build_args("pm.exe", 5, names=("game.exe", "LosslessScaling.exe"))
+    assert "--process_id" not in args  # a PID would win over the names (checked live on 2.6.1)
+    assert [args[i + 1] for i, a in enumerate(args) if a == "--process_name"] == ["game.exe", "LosslessScaling.exe"]
+    assert args.count("--session_name") == 1 and "--restart_as_admin" not in args  # one ETW session
+
+
+def test_monitor_routes_rows_by_process_and_restarts_when_lossless_scaling_appears():
+    runner, clock = Runner(), Clock()
+    mon = FpsMonitor("pm.exe", runner=runner, clock=clock)
+    mon.set_target(4242, "game.exe", ())
+    assert "--process_id" in runner.calls[0]
+    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",))  # Lossless Scaling starts scaling: new filter
+    assert len(runner.calls) == 2 and runner.procs[0].killed and "--process_name" in runner.calls[1]
+    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",))
+    assert len(runner.calls) == 2  # unchanged: no restart
+    p = runner.procs[1]
+    p.push_bom()
+    other = [mrow("game.exe", 9999, "Application", 5.0, 5.0) for _ in range(300)]  # another instance of the exe
+    p.push(HEADER + "\r\n" + "\r\n".join(other + game_rows(70, display_na=True) + ls_rows(140)) + "\r\n")
+    wait_for(lambda: mon.state().reading.techs == ("lsfg",))
+    r = mon.state().reading
+    assert r.displayed == pytest.approx(140.0, abs=1.0) and r.real == pytest.approx(70.0, abs=1.0)
+    mon.set_target(4242, "game.exe", ())  # Lossless Scaling stopped: back to the PID filter
+    assert "--process_id" in runner.calls[2] and mon.state().reading.displayed is None
+    mon.stop()
+
+
+def test_name_mode_without_lossless_rows_is_the_plain_game():
+    runner, clock = Runner(), Clock()
+    mon = FpsMonitor("pm.exe", runner=runner, clock=clock)
+    mon.set_target(4242, "game.exe", ("LosslessScaling.exe",))
+    p = runner.procs[0]
+    p.push_bom()
+    p.push(HEADER + "\r\n" + "\r\n".join(game_rows(60, mult=2, ftype="AMD AFMF")) + "\r\n")
+    wait_for(lambda: mon.state().reading.generated)
+    r = mon.state().reading
+    assert r.techs == ("afmf",) and r.displayed == pytest.approx(120.0, abs=1.0) and r.real == pytest.approx(60.0, abs=1.0)
+    mon.stop()

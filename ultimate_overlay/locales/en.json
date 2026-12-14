@@ -166,6 +166,8 @@
  "ui.counter.title": "In-game counter",
  "ui.counter.show": "Show the counter",
  "ui.counter.corner": "Corner",
+ "ui.counter.tech": "Show the frame generation technology",
+ "ui.counter.tech.title": "Adds the technology to the FPS label, e.g. FPS · DLSS FG + LSFG",
  "ui.counter.items": "Items on the counter:",
  "ui.counter.hotkey": "{hotkey} shows / hides the counter"
 }

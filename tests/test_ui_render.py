@@ -98,7 +98,7 @@ class FakeController:
         self.monitor = monitor
         self.cfg = cfg
         self.sample: dict = {}
-        self.fps = FpsState("ok", FpsReading(142.0, 71.0, 58.0, True))
+        self.fps = FpsState("ok", FpsReading(142.0, 71.0, 58.0, True, ("dlss", "lsfg")))
         self.counter = counter_mod.CounterManager(cfg, self.layout, lambda: self.sample, SimpleNamespace(watch_interval=0.0),
                                                   monitor=FpsMonitor("none.exe", runner=lambda args: None))
 

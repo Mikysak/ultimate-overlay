@@ -272,6 +272,7 @@ body.wcounter #cstrip{min-height:100vh;box-sizing:border-box}
         <h2 data-i18n="ui.counter.title">In-game counter</h2>
         <label class="chk"><input type="checkbox" id="ctron"><span data-i18n="ui.counter.show">Show the counter</span></label>
         <div class="row"><span data-i18n="ui.counter.corner">Corner</span><select id="ctrcorner"></select></div>
+        <label class="chk"><input type="checkbox" id="ctrtech"><span data-i18n="ui.counter.tech" data-i18n-title="ui.counter.tech.title" title="Adds the technology to the FPS label, e.g. FPS · DLSS FG + LSFG">Show the frame generation technology</span></label>
         <div class="muted small" data-i18n="ui.counter.items">Items on the counter:</div>
         <div id="ctritems"></div>
         <div class="muted small" id="ctrhk"></div>
@@ -514,6 +515,7 @@ function renderCounterSettings(c) {
   var names = { fps: t("counter.item.fps"), fps_low: t("counter.item.fps_low"), cpu_temp: t("counter.item.cpu_temp"),
                 gpu_temp: t("counter.item.gpu_temp"), gpu_load: t("counter.item.gpu_load"), clock: t("counter.item.clock") };
   $("ctron").checked = !!c.enabled;
+  $("ctrtech").checked = c.show_tech !== false;
   var sel = $("ctrcorner"); sel.textContent = "";
   var cn = { "top-left": t("counter.corner.top_left"), "top-right": t("counter.corner.top_right"),
              "bottom-left": t("counter.corner.bottom_left"), "bottom-right": t("counter.corner.bottom_right") };
@@ -534,7 +536,8 @@ function checkedItems() {
 }
 async function counterSave(change) {
   var r = await pywebview.api.counter_set(change.enabled === undefined ? null : change.enabled, change.corner === undefined ? null : change.corner,
-                                          change.items === undefined ? null : change.items);
+                                          change.items === undefined ? null : change.items,
+                                          change.show_tech === undefined ? null : change.show_tech);
   if (r && r.counter) { cfg.counter = r.counter; renderCounterSettings(r.counter); }
 }
 async function tick() {
@@ -680,6 +683,7 @@ $("vol").oninput = function () { volBusy = Date.now() + 1500; $("volval").textCo
 $("volmute").onclick = async function () { volBusy = 0; await pywebview.api.mute(!this.dataset.muted); tick(); };
 $("settings").onclick = function () { var c = $("settingscard"); c.hidden = !c.hidden; fitLast = 0; scheduleFit(); };
 $("ctron").onchange = function () { counterSave({ enabled: this.checked }); };
+$("ctrtech").onchange = function () { counterSave({ show_tech: this.checked }); };
 $("ctrcorner").onchange = function () { counterSave({ corner: this.value }); };
 $("lang").onchange = async function () { await pywebview.api.set_language(this.value); };
 $("htest").onclick = function () { pywebview.api.alert_test(); };

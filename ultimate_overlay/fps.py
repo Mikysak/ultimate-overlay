@@ -12,6 +12,17 @@ and prints one CSV row per frame that reached the display. Columns used (matched
 * Displayed FPS = every displayed row in the last second of displayed time (generated frames included).
 * Real FPS = only the rows rendered by the application (`FrameType` "Application"; PresentMon 2.6 emits
   "Intel XeSS-FG" and "AMD AFMF" for generated frames). Shown only while generated frames exist.
+* The FrameType strings of PresentMon 2.6.1 are "Intel XeSS-FG" and "AMD AFMF"; the main branch also has
+  "AMD FSR-FG" (AMD_FSR_FG = 101, only when the game's FSR runtime or the driver emits the Intel-PresentMon events).
+  Each flagged row is classified into a technology (see `frame_tech`).
+* Lossless Scaling (LSFG) is its own process that presents the generated frames from a window over the game. While it
+  is running and covers the game's monitor, PresentMon is started with `--process_name <game> --process_name
+  LosslessScaling.exe` (a PID filter cannot be combined with names: the PID wins, checked live). The game is then
+  measured by its PRESENT cadence (its own display column is meaningless under the Lossless Scaling window) and the
+  outermost layer's display rate is the number shown: see `combine` (technologies stack: DLSS FG x LSFG ...).
+* Driver frame generation without markers (NVIDIA Smooth Motion; AFMF is marked) is NOT detectable: PresentMon rows
+  are per application present, MsBetweenPresents and MsBetweenDisplayChange derive from the same rows, so they never
+  diverge when the driver inserts flips. It is documented as a limitation, not guessed.
 * NVIDIA DLSS Frame Generation is not marked in `FrameType`. With `--track_pc_latency` PresentMon fills
   `MsBetweenSimulationStart` (time between simulation starts of real frames, NA without Reflex / PC Latency data).
   Real FPS = 1000 / mean of those values in the same window (needs PCL_MIN_VALUES of them); frame generation counts as
@@ -30,7 +41,7 @@ import subprocess
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -45,6 +56,13 @@ RETRY_S = 5.0  # pause before PresentMon is started again after it died on its o
 PCL_MIN_VALUES = 10  # fewer simulation-start values in the window: treated as "no PC Latency data"
 PCL_FG_RATIO = 1.5  # displayed / simulation rate from which the PCL path calls it frame generation
 GENERATED_MARKS = ("xess-fg", "xefg", "afmf", "dlss", "fsr", "frame gen", "generated")
+LS_EXE = "LosslessScaling.exe"
+LS_MIN_RATIO = 1.3  # Lossless Scaling display rate / the game's present rate from which LSFG is active
+LS_CONTRADICTION = 0.9  # below this ratio the layers contradict each other: one displayed number, no real FPS
+REAL_TOLERANCE = 1.03  # real may exceed displayed by this much (measurement jitter) before the signals "contradict"
+TECH_ORDER = ("dlss", "fsr", "xess", "fg", "afmf", "smooth", "lsfg")  # innermost layer first = tag order
+TECH_LABELS = {"dlss": "DLSS FG", "fsr": "FSR FG", "xess": "XeSS FG", "fg": "FG", "afmf": "AFMF",
+               "smooth": "Smooth Motion", "lsfg": "LSFG"}
 
 
 # --- CSV parsing
@@ -88,6 +106,9 @@ class Frame:
     between_presents_ms: float | None  # MsBetweenPresents (None = NA)
     between_display_ms: float | None  # MsBetweenDisplayChange (None / 0 = the frame was not displayed)
     simulation_ms: float | None = None  # MsBetweenSimulationStart (None = NA: no PC Latency data)
+    tech: str | None = None  # which technology made a generated frame (key of TECH_LABELS), None = rendered
+    app: str = field(default="", compare=False)  # Application column (exe name)
+    pid: int | None = field(default=None, compare=False)  # ProcessID column
 
 
 def _num(text: str) -> float | None:
@@ -103,6 +124,17 @@ def is_generated(frame_type: str) -> bool:
     could not classify) is rendered by the game."""
     low = frame_type.strip().lower()
     return any(mark in low for mark in GENERATED_MARKS)
+
+
+def frame_tech(frame_type: str) -> str | None:
+    """Which technology a generated FrameType belongs to (key of TECH_LABELS); None for a rendered frame."""
+    low = frame_type.strip().lower()
+    if not is_generated(low):
+        return None
+    for key, marks in (("afmf", ("afmf",)), ("xess", ("xess", "xefg")), ("fsr", ("fsr",)), ("dlss", ("dlss",))):
+        if any(m in low for m in marks):
+            return key
+    return "fg"
 
 
 def parse_header(line: str) -> dict[str, int] | None:
@@ -130,8 +162,14 @@ def parse_row(line: str, header: dict[str, int]) -> Frame | None:
         return None
     display = col("MsBetweenDisplayChange")
     sim = col("MsBetweenSimulationStart")
-    return Frame(is_generated(col("FrameType") or "Application"), _num(presents),
-                 _num(display) if display is not None else None, _num(sim) if sim is not None else None)
+    ftype = col("FrameType") or "Application"
+    pid_text = col("ProcessID")
+    try:
+        pid = int(pid_text) if pid_text is not None else None
+    except ValueError:
+        pid = None
+    return Frame(is_generated(ftype), _num(presents), _num(display) if display is not None else None,
+                 _num(sim) if sim is not None else None, frame_tech(ftype), (col("Application") or "").strip(), pid)
 
 
 # --- aggregation
@@ -141,6 +179,7 @@ class FpsReading:
     real: float | None = None  # rendered by the application; None while no frame generation is seen
     low1: float | None = None  # 1 % low of the real frame rate
     generated: bool = False
+    techs: tuple[str, ...] = ()  # layers of frame generation seen, innermost first (keys of TECH_LABELS)
 
 
 class FpsAggregator:
@@ -149,7 +188,8 @@ class FpsAggregator:
 
     def __init__(self, window_ms: float = WINDOW_MS, low_window_ms: float = LOW_WINDOW_MS) -> None:
         self.window_ms, self.low_window_ms = window_ms, low_window_ms
-        self._frames: deque[tuple[bool, float, float | None, float | None]] = deque(maxlen=8000)  # (generated, displayed ms, present ms, simulation ms)
+        # (generated, displayed ms, present ms, simulation ms, technology)
+        self._frames: deque[tuple[bool, float, float | None, float | None, str | None]] = deque(maxlen=8000)
         self._has_display = False
         self.last_at = 0.0
 
@@ -162,22 +202,26 @@ class FpsAggregator:
             disp = frame.between_presents_ms  # no display column at all: the present rate stands in for it
         pres = frame.between_presents_ms if (frame.between_presents_ms or 0) > 0 else None
         sim = frame.simulation_ms if (frame.simulation_ms or 0) > 0 else None
-        self._frames.append((frame.generated, disp, pres, sim))
+        self._frames.append((frame.generated, disp, pres, sim, frame.tech))
 
-    def reading(self, now: float) -> FpsReading:
+    def reading(self, now: float, basis: str = "display") -> FpsReading:
+        """`basis` "display" = the rate that reached the screen (default); "present" = the cadence of the application's
+        presents (used under Lossless Scaling, where the game's own display column says nothing)."""
         if not self._frames or now - self.last_at > STALE_S:
             return FpsReading()
         shown = rendered = 0
         span = 0.0
-        generated = False
+        techs: set[str] = set()
         sims: list[float] = []
-        for gen, disp, _pres, sim in reversed(self._frames):
+        for gen, disp, pres, sim, tech in reversed(self._frames):
             if sim is not None:
                 sims.append(sim)
-            if disp > 0:
+            step = disp if basis == "display" else (pres or 0.0)
+            if step > 0:
                 shown += 1
-                span += disp
-                generated = generated or gen
+                span += step
+                if gen:
+                    techs.add(tech or "fg")
             if not gen:
                 rendered += 1
             if span >= self.window_ms:
@@ -185,17 +229,22 @@ class FpsAggregator:
         if span <= 0:
             return FpsReading()
         displayed = shown * 1000.0 / span
+        generated = bool(techs)
         real = rendered * 1000.0 / span if generated else None
         if not generated and len(sims) >= PCL_MIN_VALUES:  # NVIDIA: the cadence of the simulation, not the row count
             pcl = 1000.0 / (sum(sims) / len(sims))
             if displayed / pcl >= PCL_FG_RATIO:
                 generated, real = True, pcl
-        return FpsReading(round(displayed, 1), round(real, 1) if real is not None else None, self._low1(), generated)
+                techs.add("dlss")
+        if real is not None and real > displayed * REAL_TOLERANCE:  # contradiction: one number, no tag
+            generated, real, techs = False, None, set()
+        tags = tuple(k for k in TECH_ORDER if k in techs)
+        return FpsReading(round(displayed, 1), round(real, 1) if real is not None else None, self._low1(), generated, tags)
 
     def _low1(self) -> float | None:
         times: list[float] = []
         total = 0.0
-        for gen, _disp, pres, _sim in reversed(self._frames):
+        for gen, _disp, pres, _sim, _tech in reversed(self._frames):
             if gen or pres is None:
                 continue
             times.append(pres)
@@ -206,6 +255,30 @@ class FpsAggregator:
             return None
         worst = sorted(times, reverse=True)[:max(1, len(times) // 100)]
         return round(1000.0 / (sum(worst) / len(worst)), 1)
+
+
+def combine(game: FpsReading, ls: FpsReading | None) -> FpsReading:
+    """Stack the layers. `game` is measured by present cadence (its output incl. its own frame generation), `ls` is the
+    Lossless Scaling process measured by display rate (None = not scaling the game).
+
+    real = innermost source (the game's rendered / simulated rate), displayed = outermost layer. LSFG counts as active
+    only when its rate is >= LS_MIN_RATIO x the game's output (so scaling without frame generation, or a UI window of
+    Lossless Scaling, adds nothing) and the technologies never double-count. A ratio below LS_CONTRADICTION (Lossless
+    Scaling shows fewer frames than the game presents: a cap) or real > displayed gives one displayed number only."""
+    if ls is None or ls.displayed is None:
+        return game
+    out = ls.displayed
+    if game.displayed is None:
+        return FpsReading(out)
+    ratio = out / game.displayed
+    if ratio < LS_CONTRADICTION:
+        return FpsReading(out)
+    if ratio < LS_MIN_RATIO:
+        return game  # scaling only: the game's own picture (and its own generation, if any)
+    real = game.real if game.generated and game.real is not None else game.displayed
+    if real > out * REAL_TOLERANCE:
+        return FpsReading(out)
+    return FpsReading(out, min(real, out), game.low1, True, tuple(k for k in TECH_ORDER if k in {*game.techs, "lsfg"}))
 
 
 # --- process handling
@@ -303,9 +376,12 @@ def _kill_with_us(proc: "subprocess.Popen[bytes]") -> None:  # pragma: no cover 
         log.debug("Could not put PresentMon into a Job Object", exc_info=True)
 
 
-def build_args(exe: str | Path, pid: int, session: str = SESSION_NAME) -> list[str]:
-    """The command line. Never `--restart_as_admin`: the overlay does not elevate anything."""
-    return [str(exe), "--process_id", str(int(pid)), "--output_stdout", "--no_console_stats", "--track_frame_type",
+def build_args(exe: str | Path, pid: int, session: str = SESSION_NAME, names: tuple[str, ...] = ()) -> list[str]:
+    """The command line. Never `--restart_as_admin`: the overlay does not elevate anything. With `names` (the game's
+    exe plus Lossless Scaling) the filter is by process NAME, repeated; a `--process_id` next to names would win and
+    silence the names (checked live on 2.6.1), so it is left out then."""
+    target = [a for n in names for a in ("--process_name", n)] if names else ["--process_id", str(int(pid))]
+    return [str(exe), *target, "--output_stdout", "--no_console_stats", "--track_frame_type",
             "--track_pc_latency", "--no_track_gpu", "--no_track_input", "--session_name", session, "--stop_existing_session",
             "--terminate_on_proc_exit"]
 
@@ -349,8 +425,11 @@ class FpsMonitor:
         self.session = session
         self._lock = threading.RLock()
         self._pid: int | None = None
+        self._names: tuple[str, ...] = ()  # name filter (game + Lossless Scaling); empty = filter by PID only
+        self._ls_names: frozenset[str] = frozenset()
         self._proc: Proc | None = None
         self._agg = FpsAggregator()
+        self._ls = FpsAggregator()  # the Lossless Scaling process (name mode only)
         self._status = "off"
         self._gen = 0  # bumped on every start / stop: a reader thread of an older process ignores what it reads
         self._retry_at = 0.0
@@ -362,29 +441,43 @@ class FpsMonitor:
         with self._lock:
             return self._pid
 
-    def set_target(self, pid: int | None) -> None:
+    def set_target(self, pid: int | None, game_name: str | None = None, ls_names: tuple[str, ...] = ()) -> None:
+        """`ls_names` (with `game_name`) = Lossless Scaling is scaling the game: PresentMon then also reports its
+        process. A change of that set restarts PresentMon (rare: Lossless Scaling started / stopped)."""
+        names = (game_name, *ls_names) if (pid is not None and game_name and ls_names) else ()
         with self._lock:
             now = self._clock()
             if pid is None:
                 if self._pid is not None or self._proc is not None:
                     self._stop_locked()
                 self._pid = None
+                self._names = ()
                 self._status = "off"
                 return
-            if pid == self._pid and self._proc is not None:
+            same = pid == self._pid and names == self._names
+            if same and self._proc is not None:
                 return  # running
-            if pid == self._pid and self._status in ("permission", "missing"):
+            if same and self._status in ("permission", "missing"):
                 return  # a state that retrying cannot fix (the user must act first)
-            if pid == self._pid and now < self._retry_at:
+            if same and now < self._retry_at:
                 return
             self._stop_locked()
-            self._start_locked(pid)
+            self._start_locked(pid, names, frozenset(n.lower() for n in ls_names) if names else frozenset())
 
     def state(self) -> FpsState:
         with self._lock:
             status = self._status
-            reading = self._agg.reading(self._clock()) if status == "ok" else FpsReading()
-        return FpsState(status, reading)
+            if status != "ok":
+                return FpsState(status, FpsReading())
+            now = self._clock()
+            if not self._names:
+                return FpsState(status, self._agg.reading(now))
+            ls = self._ls.reading(now)
+            if ls.displayed is None:
+                ls = self._ls.reading(now, "present")  # display column all NA (composed window)
+            if ls.displayed is None:  # Lossless Scaling is not presenting: the plain game
+                return FpsState(status, self._agg.reading(now))
+            return FpsState(status, combine(self._agg.reading(now, "present"), ls))
 
     def stop(self) -> None:
         """Stop PresentMon and close its trace session (a killed process could leave the session behind)."""
@@ -394,15 +487,15 @@ class FpsMonitor:
             self._status = "off"
 
     # --- internals
-    def _start_locked(self, pid: int) -> None:
-        self._pid = pid
+    def _start_locked(self, pid: int, names: tuple[str, ...] = (), ls_names: frozenset[str] = frozenset()) -> None:
+        self._pid, self._names, self._ls_names = pid, names, ls_names
         if not self.available():
             self._status = "missing"
             log.warning("PresentMon not found at %s - run scripts\\get_presentmon.py", self.exe)
             return
-        self._agg = FpsAggregator()
+        self._agg, self._ls = FpsAggregator(), FpsAggregator()
         try:
-            proc = self._runner(build_args(self.exe, pid, self.session))
+            proc = self._runner(build_args(self.exe, pid, self.session, names))
         except OSError:
             log.warning("Could not start PresentMon", exc_info=True)
             self._status, self._retry_at = "error", self._clock() + RETRY_S
@@ -430,6 +523,17 @@ class FpsMonitor:
         except Exception:  # noqa: BLE001
             log.debug("Closing the PresentMon session failed", exc_info=True)
 
+    def _route(self, frame: Frame) -> None:
+        """Which process a row belongs to (caller holds the lock). PID mode: everything is the game's."""
+        now = self._clock()
+        if self._names:
+            if frame.app.lower() in self._ls_names:
+                self._ls.add(frame, now)
+                return
+            if frame.pid is not None and frame.pid != self._pid:
+                return  # another instance of the same exe
+        self._agg.add(frame, now)
+
     def _read(self, proc: Proc, gen: int) -> None:
         decoder, header = LineDecoder(), None
         while True:
@@ -446,7 +550,7 @@ class FpsMonitor:
                 with self._lock:
                     if gen != self._gen:
                         return
-                    self._agg.add(frame, self._clock())
+                    self._route(frame)
                     self._status = "ok"
         code = proc.wait(5)
         err = proc.stderr_text()

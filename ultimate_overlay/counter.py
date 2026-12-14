@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import ROOT, CounterConfig
-from .fps import FpsMonitor, FpsState, choose_target
+from .fps import LS_EXE, TECH_LABELS, FpsMonitor, FpsState, choose_target
 from .i18n import t
 
 log = logging.getLogger(__name__)
@@ -39,7 +39,8 @@ def valid_items(value: object) -> list[str] | None:
 def effective(cfg: CounterConfig, saved: dict) -> dict:
     """The counter choices in force: what was chosen in the overlay (data/layout.json) over `[counter]`."""
     return {"enabled": saved.get("enabled", cfg.enabled), "corner": saved.get("corner", cfg.corner),
-            "items": list(saved.get("items", cfg.items)), "opacity": float(cfg.opacity)}
+            "items": list(saved.get("items", cfg.items)), "opacity": float(cfg.opacity),
+            "show_tech": saved.get("show_tech", cfg.show_tech)}
 
 
 def main_gpu(sample: dict | None) -> dict | None:
@@ -52,8 +53,14 @@ def _deg(value: object) -> str:
     return f"{value:.0f}°C" if isinstance(value, (int, float)) and not isinstance(value, bool) else "–"
 
 
-def fps_item(state: FpsState) -> dict:
-    """The FPS item: `FPS 142 · real 71` with frame generation, `FPS 142` without, or why there is no number."""
+def tech_tag(techs: tuple[str, ...]) -> str:
+    """`DLSS FG + LSFG` for the layers seen (innermost first); `FG` when only the fact is known."""
+    return " + ".join(TECH_LABELS.get(k, "FG") for k in techs) or "FG"
+
+
+def fps_item(state: FpsState, show_tech: bool = True) -> dict:
+    """The FPS item: `FPS 142 · real 71` with frame generation, `FPS 142` without, or why there is no number. The
+    technology tag goes after the label (`FPS · DLSS FG + LSFG`) unless the user turned it off."""
     if state.status == "permission":
         return {"id": "fps", "label": "", "value": t("counter.fps.permission"), "warn": True}
     if state.status == "missing":
@@ -62,19 +69,22 @@ def fps_item(state: FpsState) -> dict:
     if state.status != "ok" or r.displayed is None:
         return {"id": "fps", "label": t("counter.fps"), "value": "–"}
     value = f"{r.displayed:.0f}"
+    label = t("counter.fps")
     if r.generated and r.real is not None:
         value += " · " + t("counter.real") + f" {r.real:.0f}"
-    return {"id": "fps", "label": t("counter.fps"), "value": value}
+        if show_tech:
+            label += " · " + tech_tag(r.techs)
+    return {"id": "fps", "label": label, "value": value}
 
 
-def build_items(items: list[str], fps: FpsState, sample: dict | None, clock: str) -> list[dict]:
+def build_items(items: list[str], fps: FpsState, sample: dict | None, clock: str, show_tech: bool = True) -> list[dict]:
     """What the strip shows, in order: [{id, label, value, warn?}] (texts already in the active language)."""
     sample = sample or {}
     gpu = main_gpu(sample)
     out: list[dict] = []
     for item in items:
         if item == "fps":
-            out.append(fps_item(fps))
+            out.append(fps_item(fps, show_tech))
         elif item == "fps_low":
             low = fps.reading.low1 if fps.status == "ok" else None
             out.append({"id": item, "label": t("counter.low"), "value": f"{low:.0f}" if low is not None else "–"})
@@ -107,7 +117,52 @@ def counter_position(corner: str, area: tuple[int, int, int, int], w: int, h: in
 
 def payload(settings: dict, fps: FpsState, sample: dict | None, clock: str) -> dict:
     """What `Api.counter()` hands to the page."""
-    return {"items": build_items(settings["items"], fps, sample, clock), "opacity": settings["opacity"]}
+    return {"items": build_items(settings["items"], fps, sample, clock, settings.get("show_tech", True)),
+            "opacity": settings["opacity"]}
+
+
+class LosslessProbe:
+    """Is Lossless Scaling scaling the game's monitor right now? A visible window of `LosslessScaling.exe` that covers
+    the monitor (its output window); its settings window does not count. Answered at most every `period` s."""
+
+    def __init__(self, period: float = 3.0, clock: Callable[[], float] = time.monotonic,
+                 windows: Callable[[Any], set[int]] | None = None,
+                 name_of: Callable[[int], str] | None = None) -> None:
+        self.period, self._clock = period, clock
+        self._windows, self._name_of = windows, name_of
+        self._at = -1e9
+        self._mon: Any = None
+        self._last = False
+
+    def _names(self, pid: int) -> str:
+        if self._name_of is not None:
+            return self._name_of(pid)
+        import psutil
+
+        try:
+            return psutil.Process(pid).name()
+        except Exception:  # noqa: BLE001 - gone / access denied
+            return ""
+
+    def active(self, monitor: Any) -> bool:
+        now = self._clock()
+        if monitor == self._mon and now - self._at < self.period:
+            return self._last
+        self._at, self._mon = now, monitor
+        try:
+            if self._windows is None:
+                from . import screen
+
+                self._windows = screen.covering_window_pids
+            pids = self._windows(monitor)
+            self._last = any(self._names(p).lower() == LS_EXE.lower() for p in pids)
+        except Exception:  # noqa: BLE001
+            log.debug("Lossless Scaling probe failed", exc_info=True)
+            self._last = False
+        return self._last
+
+    def is_lossless(self, pid: int) -> bool:
+        return self._names(pid).lower() == LS_EXE.lower()
 
 
 class CounterManager:
@@ -121,6 +176,8 @@ class CounterManager:
         self.cfg, self.layout, self._sample, self._sampler = cfg, layout, sample_getter, sampler
         self.fps = monitor or FpsMonitor(self._exe_path())
         self.window: Any = None
+        self._probe = LosslessProbe()
+        self._game_names: dict[int, str] = {}
         self._on = False
         self._lock = threading.RLock()
         self._wake = threading.Event()
@@ -185,8 +242,8 @@ class CounterManager:
     def toggle(self) -> None:
         self.set_enabled(not self._on)
 
-    def apply_settings(self, enabled: Any = None, corner: Any = None, items: Any = None) -> bool:
-        if not self.layout.set_counter(enabled, corner, items):
+    def apply_settings(self, enabled: Any = None, corner: Any = None, items: Any = None, show_tech: Any = None) -> bool:
+        if not self.layout.set_counter(enabled, corner, items, show_tech):
             return False
         self.layout.save()
         if enabled is not None:
@@ -226,14 +283,24 @@ class CounterManager:
         from . import screen
 
         rect, mon, cls, pid = screen.foreground_info()
-        if pid != os.getpid():  # the overlay's own window in front says nothing: keep the state
-            self.fps.set_target(choose_target(rect, mon, cls, pid, os.getpid(), self.cfg.counter.any_window))
+        if pid != os.getpid() and not (pid and self._probe.is_lossless(pid)):  # own / Lossless Scaling window in front: keep
+            target = choose_target(rect, mon, cls, pid, os.getpid(), self.cfg.counter.any_window)
+            name, ls = None, ()
+            if target is not None and self._probe.active(mon):
+                name = self._game_name(target)
+                ls = (LS_EXE,) if name else ()
+            self.fps.set_target(target, name, ls)
         s = self.settings()
         data = payload(s, self.fps.state(), self._sample(), time.strftime("%H:%M"))
         with self._lock:
             self._payload = data
         area = mon if (mon and self.fps.target() is not None and tuple(rect or ()) == tuple(mon)) else None
         self._place(s["corner"], area or screen.work_area(), strip_size(data["items"]))
+
+    def _game_name(self, pid: int) -> str | None:  # pragma: no cover - Windows
+        if pid not in self._game_names:
+            self._game_names = {pid: self._probe._names(pid)}  # one entry: the current game
+        return self._game_names[pid] or None
 
     def _place(self, corner: str, area: tuple[int, int, int, int], size: tuple[int, int]) -> None:  # pragma: no cover
         import ctypes

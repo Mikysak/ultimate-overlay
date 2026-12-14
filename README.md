@@ -21,9 +21,19 @@ focus. Toggle it with **Ctrl+Shift+F**, pick the corner and the values in **Sett
 
 - FPS comes from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), measured only for the game in
   the foreground and only while the counter is shown.
-- With frame generation it shows both numbers, e.g. `FPS 142 · real 71`: frames the screen got vs frames the game
-  actually rendered. This works for AMD AFMF and Intel XeSS-FG. NVIDIA DLSS Frame Generation is detected through
-  Reflex / PC Latency markers - experimental, not yet verified on a DLSS FG game.
+- With frame generation it shows both numbers, e.g. `FPS · DLSS FG + LSFG` over `240 · real 60`: frames the screen
+  got vs frames the game actually rendered, and which technologies are stacked (the tag can be switched off in
+  Settings). Layers are never double-counted; if the signals contradict each other only the displayed number is shown.
+
+  | Technology | How it is detected | Verified live |
+  |---|---|---|
+  | AMD AFMF, Intel XeSS-FG | PresentMon `FrameType` | no |
+  | AMD FSR 3 / 4 frame generation | `FrameType` "AMD FSR-FG" - only with a PresentMon build that knows it (2.6.1 does not) and a game / driver that emits the events | no |
+  | NVIDIA DLSS Frame Generation / Multi Frame Generation | Reflex / PC Latency markers (`MsBetweenSimulationStart`) | no |
+  | Lossless Scaling (LSFG), also on top of the above | its own process is measured too (one PresentMon session, filtered by process name), shown while its window covers the game's monitor | no |
+  | NVIDIA Smooth Motion, in-engine frame generation without markers (old FSR 3.0, mods) | **not detectable** - PresentMon only sees the game's own presents, so you get one displayed number | - |
+
+  Only plain FPS (no frame generation) has been verified on a real game so far.
 - English and Czech, with a language switch in the new **Settings** card (gear button in the panel header).
 
 Full list in [CHANGELOG.md](CHANGELOG.md).

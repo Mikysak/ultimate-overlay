@@ -53,7 +53,8 @@ def test_config_defaults_and_validation(tmp_path):
 
 def test_effective_settings_prefer_the_saved_choice():
     cfg = Config().counter
-    assert counter.effective(cfg, {}) == {"enabled": False, "corner": "top-left", "items": cfg.items, "opacity": 0.85}
+    assert counter.effective(cfg, {}) == {"enabled": False, "corner": "top-left", "items": cfg.items, "opacity": 0.85,
+                                          "show_tech": True}
     got = counter.effective(cfg, {"enabled": True, "corner": "top-right", "items": ["clock"]})
     assert got["enabled"] is True and got["corner"] == "top-right" and got["items"] == ["clock"]
 
@@ -82,7 +83,7 @@ def test_fps_item_variants():
     plain = FpsState("ok", FpsReading(142.4, None, 100.0, False))
     assert texts(["fps"], plain)["fps"] == ("FPS", "142")
     fg = FpsState("ok", FpsReading(142.4, 71.2, 58.0, True))
-    assert texts(["fps"], fg)["fps"] == ("FPS", "142 · real 71")
+    assert texts(["fps"], fg)["fps"] == ("FPS · FG", "142 · real 71")  # generation seen, technology unknown
     assert texts(["fps"], FpsState("off"))["fps"] == ("FPS", "–")
     assert texts(["fps"], FpsState("ok"))["fps"] == ("FPS", "–")  # running, nothing presented yet
     assert texts(["fps_low"], fg)["fps_low"] == ("1% low", "58")
@@ -225,3 +226,73 @@ def test_download_refuses_a_wrong_file_and_accepts_the_right_one(tmp_path, monke
     monkeypatch.setattr(mod, "SHA256", hashlib.sha256(good).hexdigest())
     assert mod.download(target, opener=lambda url, timeout: Resp(good)) == target and target.read_bytes() == good
     assert mod.download(target, opener=lambda *a, **k: pytest.fail("already there")) == target  # no second download
+
+
+# --- technology tag, stacking, the setting
+def test_tech_tag_text_and_the_setting_to_hide_it():
+    stacked = FpsState("ok", FpsReading(240.0, 60.0, None, True, ("dlss", "lsfg")))
+    assert texts(["fps"], stacked)["fps"] == ("FPS · DLSS FG + LSFG", "240 · real 60")
+    for techs, tag in ((("fsr",), "FSR FG"), (("xess",), "XeSS FG"), (("afmf",), "AFMF"), (("smooth",), "Smooth Motion"),
+                       (("fsr", "afmf"), "FSR FG + AFMF"), ((), "FG")):
+        got = counter.fps_item(FpsState("ok", FpsReading(120, 60, None, True, techs)))
+        assert got["label"] == "FPS · " + tag
+    hidden = counter.fps_item(FpsState("ok", FpsReading(240, 60, None, True, ("dlss", "lsfg"))), show_tech=False)
+    assert hidden == {"id": "fps", "label": "FPS", "value": "240 · real 60"}
+    plain = counter.fps_item(FpsState("ok", FpsReading(142, None, None, False)))
+    assert plain["label"] == "FPS" and plain["value"] == "142"  # no generation: no tag
+    i18n.load("cs")
+    assert counter.fps_item(FpsState("ok", FpsReading(240, 60, None, True, ("afmf",))))["value"] == "240 · reálné 60"
+    i18n.load("en")
+
+
+def test_tag_widens_the_strip_and_payload_honours_the_setting():
+    s = counter.effective(Config().counter, {})
+    fg = FpsState("ok", FpsReading(240.0, 60.0, None, True, ("dlss", "lsfg")))
+    on = counter.payload(s, fg, SAMPLE, "10:00")
+    off = counter.payload({**s, "show_tech": False}, fg, SAMPLE, "10:00")
+    assert on["items"][0]["label"] == "FPS · DLSS FG + LSFG" and off["items"][0]["label"] == "FPS"
+    assert counter.strip_size(on["items"])[0] > counter.strip_size(off["items"])[0]
+
+
+def test_show_tech_setting_validated_persisted_and_configured(tmp_path):
+    lay = Layout(tmp_path / "l.json")
+    assert lay.set_counter(show_tech=False) and lay.save()
+    assert Layout(tmp_path / "l.json").load().counter == {"show_tech": False}
+    assert not lay.set_counter(show_tech="no") and lay.counter["show_tech"] is False
+    assert counter.effective(Config().counter, lay.counter)["show_tech"] is False
+    assert write(tmp_path, "").counter.show_tech is True
+    assert write(tmp_path, "[counter]\nshow_tech = false\n").counter.show_tech is False
+    with pytest.raises(ValueError):
+        write(tmp_path, "[counter]\nshow_tech = 1\n")
+    mgr, _, _ = manager(tmp_path)
+    assert mgr.apply_settings(show_tech=False) and mgr.info()["show_tech"] is False
+
+
+def test_lossless_probe_needs_a_covering_window_of_the_right_process():
+    clock = [0.0]
+    names = {10: "game.exe", 20: "LosslessScaling.exe", 30: "chrome.exe"}
+    seen = []
+
+    def windows(mon):
+        seen.append(mon)
+        return {10, 30} if mon == "m1" else {10, 20}
+
+    probe = counter.LosslessProbe(3.0, lambda: clock[0], windows, lambda pid: names.get(pid, ""))
+    assert probe.active("m1") is False and probe.active("m2") is True  # another monitor: asked again
+    assert probe.active("m2") is True and len(seen) == 2  # cached for `period`
+    clock[0] = 3.5
+    assert probe.active("m2") is True and len(seen) == 3
+    assert probe.is_lossless(20) and not probe.is_lossless(10)
+
+    def boom(_mon):
+        raise OSError("x")
+
+    assert counter.LosslessProbe(3.0, lambda: 0.0, boom, lambda p: "").active("m") is False
+
+
+def test_covers_geometry():
+    from ultimate_overlay.screen import covers
+
+    mon = (0, 0, 2560, 1440)
+    assert covers((0, 0, 2560, 1440), mon) and covers((-8, -8, 2568, 1448), mon) and covers((1, 1, 2559, 1439), mon)
+    assert not covers((100, 100, 2000, 1000), mon) and not covers(None, mon) and not covers(mon, None)

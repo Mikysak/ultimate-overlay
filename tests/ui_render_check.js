@@ -150,10 +150,12 @@ async function runCase(c) {
       if ($("cstrip").children.length !== c.counter.items.length || !c.counter.items.length) problems.push(label + ": counter items " + $("cstrip").children.length);
       if (!txt.includes("FPS") || !txt.includes("142") || !txt.includes(c.counter.items.find(i => i.id === "fps").value)) problems.push(label + ": counter fps text = " + txt);
       if (!txt.includes("14:32")) problems.push(label + ": counter clock missing");
+      if (!txt.includes("FPS \u00b7 DLSS FG + LSFG")) problems.push(label + ": counter tech tag = " + txt);
       if (!root.classList.contains("wcounter") && !byId.panel) problems.push(label + ": counter markup");
     }
     if (!sec) {
       if ($("ctrcorner").children.length !== 4 || $("ctritems").children.length !== 6) problems.push(label + ": counter settings " + $("ctrcorner").children.length + "/" + $("ctritems").children.length);
+      if ($("ctrtech").checked !== (c.init.counter.show_tech !== false)) problems.push(label + ": counter tech checkbox");
       if ($("ctron").checked !== c.init.counter.enabled) problems.push(label + ": counter checkbox");
     }
     if (!sec && !$("lchecks").children.length) problems.push(label + ": layout checkboxes missing");
